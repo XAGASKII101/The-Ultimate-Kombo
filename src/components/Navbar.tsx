@@ -34,7 +34,8 @@ export function Navbar() {
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-[#e5e5ea] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6 lg:px-8">
+          {/* Left: Brand Glitch Logo */}
           <Link
             href="/"
             className="flex shrink-0 items-center transition-opacity hover:opacity-80"
@@ -46,8 +47,8 @@ export function Navbar() {
             />
           </Link>
 
-          {/* Segmented Nav (Desktop) */}
-          <nav className="hidden items-center rounded-lg border border-[#e5e5ea] bg-[#f2f2f5] p-1 lg:flex">
+          {/* Center: Clean Airy Horizontal Nav with Active Bottom Border */}
+          <nav className="hidden items-center gap-7 lg:flex">
             {NAV_LINKS.map((item) => {
               const active =
                 item.href === "/"
@@ -59,38 +60,40 @@ export function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-[13px] font-semibold transition-all ${
+                  className={`relative whitespace-nowrap py-5 text-[13px] font-semibold transition-colors ${
                     active
-                      ? "bg-white text-[#7c3aed] shadow-2xs ring-1 ring-[#e5e5ea]"
+                      ? "text-[#0d0d0f]"
                       : "text-[#6e6e77] hover:text-[#0d0d0f]"
                   }`}
                 >
                   {item.label}
+                  {active && (
+                    <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#7c3aed]" />
+                  )}
                 </Link>
               );
             })}
           </nav>
 
           {/* Desktop Right Actions */}
-          <div className="hidden shrink-0 items-center gap-2 lg:flex">
+          <div className="hidden shrink-0 items-center gap-3 lg:flex">
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Search Kombo"
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#e5e5ea] bg-[#f2f2f5] px-3.5 text-xs font-medium text-[#6e6e77] transition-colors hover:border-[#7c3aed]/40 hover:bg-white hover:text-[#0d0d0f]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-[#0d0d0f] transition-colors hover:border-[#d8d8e0] hover:bg-[#f6f6f8]"
             >
-              <Search className="h-3.5 w-3.5 text-[#7c3aed]" />
-              <span className="hidden xl:inline">Search</span>
+              <Search className="h-4 w-4" />
             </button>
 
             <a
               href="https://t.me/ultimatekombo"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0d0d0f] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#7c3aed]"
+              className="inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-lg bg-[#0d0d0f] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#7c3aed]"
             >
-              <TelegramIcon className="h-3.5 w-3.5" />
-              <span>Telegram</span>
+              <span className="h-2 w-2 rounded-full bg-[#a855f7]" />
+              <span>Join Telegram</span>
             </a>
           </div>
 
@@ -100,7 +103,7 @@ export function Navbar() {
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Search Kombo"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#e5e5ea] bg-[#f2f2f5] text-[#0d0d0f]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] text-[#0d0d0f]"
             >
               <Search className="h-4 w-4 text-[#7c3aed]" />
             </button>

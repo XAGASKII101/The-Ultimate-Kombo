@@ -10,8 +10,10 @@ import {
   PodcastEpisode,
   ReactionItem,
   SmartFolder,
+  VideoPlatform,
 } from "./types";
 import { mergeAllFolders } from "./folders";
+import { resolveVideoSources } from "./video";
 import { parseYouTubeUrl, slugify } from "./youtube";
 import {
   deleteDocument,
@@ -280,7 +282,12 @@ export async function createCustomFolder(
 }
 
 export interface PublishVideoToArticleInput {
-  youtubeUrl: string;
+  youtubeUrl?: string;
+  tiktokUrl?: string;
+  xInput?: string;
+  facebookUrl?: string;
+  primaryPlatform?: VideoPlatform;
+  thumbnailUrl?: string;
   title: string;
   summary: string;
   matchLabel?: string;
@@ -302,9 +309,18 @@ export async function publishVideoToArticle(
   article: ArticleItem;
 }> {
   const token = requireToken(idToken);
-  const parsed = parseYouTubeUrl(input.youtubeUrl);
-  if (!parsed) {
-    throw new Error("Please enter a valid YouTube URL or 11-character video ID.");
+  const videoSources = resolveVideoSources({
+    youtubeUrl: input.youtubeUrl,
+    tiktokUrl: input.tiktokUrl,
+    xInput: input.xInput,
+    facebookUrl: input.facebookUrl,
+    primaryPlatform: input.primaryPlatform,
+  });
+
+  if (!videoSources) {
+    throw new Error(
+      "Provide at least one valid video link or embed code (TikTok, X, YouTube, or Facebook)."
+    );
   }
   if (!input.title.trim() || !input.headline.trim() || !input.bodyText.trim()) {
     throw new Error("Title, article headline, and polished article body are required.");
@@ -332,6 +348,12 @@ export async function publishVideoToArticle(
 
   const wordCount = bodyParagraphs.join(" ").split(/\s+/).filter(Boolean).length;
   const readMinutes = Math.max(2, Math.round(wordCount / 180));
+
+  const resolvedThumbnail =
+    input.thumbnailUrl?.trim() ||
+    (videoSources.youtubeId
+      ? `https://i.ytimg.com/vi/${videoSources.youtubeId}/hqdefault.jpg`
+      : "/images/camp-nou.jpg");
 
   const targetSlot =
     input.heroSlot === 1 || input.heroSlot === 2 || input.heroSlot === 3
@@ -365,9 +387,10 @@ export async function publishVideoToArticle(
     slug: finalSlug,
     title: input.title.trim(),
     summary: input.summary.trim() || bodyParagraphs[0]?.slice(0, 180) || input.title.trim(),
-    youtubeUrl: parsed.watchUrl,
-    youtubeId: parsed.videoId,
-    thumbnailUrl: parsed.thumbnailUrl,
+    youtubeUrl: videoSources.youtubeUrl || "",
+    youtubeId: videoSources.youtubeId || "",
+    videoSources,
+    thumbnailUrl: resolvedThumbnail,
     durationLabel: input.durationLabel?.trim() || "04:30",
     matchLabel: input.matchLabel?.trim() || "Matchday Reaction",
     folderSlugs: input.folderSlugs,
@@ -385,9 +408,10 @@ export async function publishVideoToArticle(
     excerpt: input.summary.trim() || bodyParagraphs[0]?.slice(0, 180) || input.headline.trim(),
     bodyParagraphs,
     rawTranscript: input.rawTranscript?.trim() || undefined,
-    youtubeUrl: parsed.watchUrl,
-    youtubeId: parsed.videoId,
-    thumbnailUrl: parsed.thumbnailUrl,
+    youtubeUrl: videoSources.youtubeUrl || "",
+    youtubeId: videoSources.youtubeId || "",
+    videoSources,
+    thumbnailUrl: resolvedThumbnail,
     folderSlugs: input.folderSlugs,
     authorName: input.authorName?.trim() || "Kombo Editorial Desk",
     readMinutes,

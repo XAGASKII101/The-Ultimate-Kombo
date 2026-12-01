@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { readStore } from "@/lib/store";
 import { SearchResultsClient } from "@/components/SearchResultsClient";
+import { SearchSkeleton } from "@/components/PageSkeletons";
 
 interface SearchPageProps {
   searchParams: Promise<{ q?: string }>;
@@ -26,13 +27,7 @@ export default function SearchPage(props: SearchPageProps) {
         </h1>
       </div>
 
-      <Suspense
-        fallback={
-          <div className="rounded-xl border border-[#d8d8e0] bg-white p-8 text-sm text-[#6e6e77]">
-            Searching archive...
-          </div>
-        }
-      >
+      <Suspense fallback={<SearchSkeleton />}>
         <SearchContent searchParams={props.searchParams} />
       </Suspense>
     </div>

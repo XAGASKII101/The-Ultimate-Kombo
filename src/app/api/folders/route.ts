@@ -34,7 +34,7 @@ export async function POST(request: Request) {
       token
     );
 
-    revalidatePath("/admin");
+    revalidatePath("/cc");
     revalidatePath("/reactions");
     return NextResponse.json(folder, { status: 201 });
   } catch (error) {

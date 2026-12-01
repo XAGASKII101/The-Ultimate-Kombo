@@ -3,8 +3,9 @@ import { Suspense } from "react";
 import { Lock } from "lucide-react";
 import { isFirestoreSeeded, readStore } from "@/lib/store";
 import { AdminStudioClient } from "@/components/AdminStudioClient";
+import { StudioSkeleton } from "@/components/PageSkeletons";
 
-async function AdminContent() {
+async function ControlCenterContent() {
   await connection();
   const [store, firestoreSeeded] = await Promise.all([
     readStore(),
@@ -19,31 +20,25 @@ async function AdminContent() {
   );
 }
 
-export default function AdminPage() {
+export default function ControlCenterPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <div className="space-y-1.5">
         <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#7c3aed]">
           <Lock className="h-3.5 w-3.5" />
-          Hidden Media Team Studio
+          Protected Control Center
         </div>
         <h1 className="font-display text-2xl font-bold text-[#0d0d0f] sm:text-3xl">
-          Kombo Content Machine (/admin)
+          Kombo Content Machine (/cc)
         </h1>
         <p className="max-w-2xl text-sm text-[#6e6e77]">
-          Publish reactions into the 3-slide Home Hero and Smart Folders in one click, post
-          24-hour or longshot picks &amp; community drops, and manage All Access &amp; Podcast.
+          Publish multi-platform reactions (TikTok, X, YouTube, Facebook), generate 6–15 min AI
+          articles from transcripts with TTS narration, and manage picks &amp; All Access.
         </p>
       </div>
 
-      <Suspense
-        fallback={
-          <div className="rounded-xl border border-[#d8d8e0] bg-white p-8 text-sm text-[#6e6e77]">
-            Loading Media Team Studio...
-          </div>
-        }
-      >
-        <AdminContent />
+      <Suspense fallback={<StudioSkeleton />}>
+        <ControlCenterContent />
       </Suspense>
     </div>
   );

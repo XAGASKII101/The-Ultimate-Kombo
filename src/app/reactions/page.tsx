@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { readStore } from "@/lib/store";
 import { FolderCategory } from "@/lib/types";
 import { ReactionVaultClient } from "@/components/ReactionVaultClient";
+import { ReactionsSkeleton } from "@/components/PageSkeletons";
 
 interface ReactionsPageProps {
   searchParams: Promise<{ category?: string; folder?: string }>;
@@ -45,13 +46,7 @@ export default function ReactionsPage(props: ReactionsPageProps) {
         </p>
       </div>
 
-      <Suspense
-        fallback={
-          <div className="rounded-xl border border-[#d8d8e0] bg-white p-8 text-sm text-[#6e6e77]">
-            Loading Matchday Reactions...
-          </div>
-        }
-      >
+      <Suspense fallback={<ReactionsSkeleton />}>
         <ReactionsContent searchParams={props.searchParams} />
       </Suspense>
     </div>

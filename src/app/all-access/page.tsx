@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { readStore } from "@/lib/store";
 import { AllAccessHubClient } from "@/components/AllAccessHubClient";
+import { AllAccessSkeleton } from "@/components/PageSkeletons";
 
 async function AllAccessHubContent() {
   await connection();
@@ -30,13 +31,7 @@ export default function AllAccessPage() {
         </p>
       </div>
 
-      <Suspense
-        fallback={
-          <div className="rounded-xl border border-[#d8d8e0] bg-white p-8 text-sm text-[#6e6e77]">
-            Loading All Access &amp; Podcast...
-          </div>
-        }
-      >
+      <Suspense fallback={<AllAccessSkeleton />}>
         <AllAccessHubContent />
       </Suspense>
     </div>

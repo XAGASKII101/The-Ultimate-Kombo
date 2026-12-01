@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { readStore } from "@/lib/store";
 import { ArticlesListClient } from "@/components/ArticlesListClient";
+import { ArticlesSkeleton } from "@/components/PageSkeletons";
 
 async function ArticlesContent() {
   await connection();
@@ -30,13 +31,7 @@ export default function ArticlesPage() {
         </p>
       </div>
 
-      <Suspense
-        fallback={
-          <div className="rounded-xl border border-[#d8d8e0] bg-white p-8 text-sm text-[#6e6e77]">
-            Loading articles...
-          </div>
-        }
-      >
+      <Suspense fallback={<ArticlesSkeleton />}>
         <ArticlesContent />
       </Suspense>
     </div>

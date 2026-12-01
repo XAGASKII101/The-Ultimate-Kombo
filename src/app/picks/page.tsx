@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { readStore } from "@/lib/store";
 import { PicksBoardClient } from "@/components/PicksBoardClient";
+import { PicksSkeleton } from "@/components/PageSkeletons";
 
 async function PicksContent() {
   await connection();
@@ -25,13 +26,7 @@ export default function PicksPage() {
         </p>
       </div>
 
-      <Suspense
-        fallback={
-          <div className="rounded-xl border border-[#d8d8e0] bg-white p-8 text-sm text-[#6e6e77]">
-            Loading slip board...
-          </div>
-        }
-      >
+      <Suspense fallback={<PicksSkeleton />}>
         <PicksContent />
       </Suspense>
     </div>

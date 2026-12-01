@@ -151,9 +151,12 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
               </p>
             </div>
           ) : loading ? (
-            <p className="py-6 text-center text-sm text-[#6e6e77]">
-              Searching Kombo archive...
-            </p>
+            <div className="space-y-3 py-2">
+              <div className="h-4 w-28 animate-pulse rounded-sm bg-[#e5e5ea]" />
+              <div className="h-14 w-full animate-pulse rounded-lg bg-[#f2f2f5]" />
+              <div className="h-14 w-full animate-pulse rounded-lg bg-[#f2f2f5]" />
+              <div className="h-14 w-full animate-pulse rounded-lg bg-[#f2f2f5]" />
+            </div>
           ) : results && totalHits === 0 ? (
             <div className="py-10 text-center">
               <p className="font-display text-base font-bold text-[#0d0d0f]">

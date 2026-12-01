@@ -1,5 +1,19 @@
 export type FolderCategory = "clubs" | "countries" | "competitions" | "topics";
 
+export type VideoPlatform = "tiktok" | "x" | "youtube" | "facebook";
+
+export interface VideoSources {
+  tiktokUrl?: string;
+  tiktokId?: string;
+  xUrl?: string;
+  xTweetId?: string;
+  xEmbedHtml?: string;
+  youtubeUrl?: string;
+  youtubeId?: string;
+  facebookUrl?: string;
+  primaryPlatform: VideoPlatform;
+}
+
 export interface SmartFolder {
   slug: string;
   name: string;
@@ -17,6 +31,7 @@ export interface ReactionItem {
   summary: string;
   youtubeUrl: string;
   youtubeId: string;
+  videoSources?: VideoSources;
   thumbnailUrl: string;
   durationLabel: string;
   matchLabel: string;
@@ -37,6 +52,7 @@ export interface ArticleItem {
   rawTranscript?: string;
   youtubeUrl: string;
   youtubeId: string;
+  videoSources?: VideoSources;
   thumbnailUrl: string;
   folderSlugs: string[];
   authorName: string;

@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Lock } from "lucide-react";
 import { InstagramIcon, TelegramIcon, TikTokIcon, YouTubeIcon } from "./SocialIcons";
 
 const FOOTER_SOCIALS = [
@@ -113,15 +112,6 @@ export function Footer() {
               <li>
                 <Link href="/about#booking" className="hover:text-white">
                   Brand Bookings
-                </Link>
-              </li>
-              <li className="pt-2">
-                <Link
-                  href="/admin"
-                  className="inline-flex items-center gap-1.5 text-xs text-zinc-500 transition-colors hover:text-[#c4b5fd]"
-                >
-                  <Lock className="h-3 w-3" />
-                  Media Team Studio (/admin)
                 </Link>
               </li>
             </ul>

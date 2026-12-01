@@ -6,6 +6,14 @@ import {
   publishVideoToArticle,
   setHeroSlot,
 } from "@/lib/store";
+import { VideoPlatform } from "@/lib/types";
+
+const VALID_PLATFORMS = new Set<VideoPlatform>([
+  "tiktok",
+  "x",
+  "youtube",
+  "facebook",
+]);
 
 export async function POST(request: Request) {
   const token = extractBearerToken(request);
@@ -21,10 +29,18 @@ export async function POST(request: Request) {
     const rawSlot = body.heroSlot;
     const heroSlot =
       rawSlot === 1 || rawSlot === 2 || rawSlot === 3 ? rawSlot : null;
+    const primaryPlatform = VALID_PLATFORMS.has(body.primaryPlatform)
+      ? (body.primaryPlatform as VideoPlatform)
+      : undefined;
 
     const result = await publishVideoToArticle(
       {
-        youtubeUrl: String(body.youtubeUrl || ""),
+        youtubeUrl: body.youtubeUrl ? String(body.youtubeUrl) : undefined,
+        tiktokUrl: body.tiktokUrl ? String(body.tiktokUrl) : undefined,
+        xInput: body.xInput ? String(body.xInput) : undefined,
+        facebookUrl: body.facebookUrl ? String(body.facebookUrl) : undefined,
+        primaryPlatform,
+        thumbnailUrl: body.thumbnailUrl ? String(body.thumbnailUrl) : undefined,
         title: String(body.title || ""),
         summary: String(body.summary || ""),
         matchLabel: String(body.matchLabel || ""),

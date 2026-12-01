@@ -8,6 +8,7 @@ import { HeroReactionCarousel } from "@/components/HeroReactionCarousel";
 import { FolderBadge } from "@/components/FolderBadge";
 import { FolderCrest } from "@/components/FolderCrest";
 import { MediaThumb } from "@/components/MediaThumb";
+import { HomeSkeleton } from "@/components/PageSkeletons";
 import { TelegramIcon } from "@/components/SocialIcons";
 import { ReactionItem } from "@/lib/types";
 
@@ -70,21 +71,27 @@ async function HomeContent() {
 
       <div className="mx-auto max-w-6xl space-y-12 px-4 py-8 sm:space-y-14 sm:px-6 sm:py-10 lg:px-8">
         {/* 2. BROWSE BY CLUB & COUNTRY */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between gap-4 px-1">
-            <div>
-              <h2 className="font-display text-lg font-bold text-[#0d0d0f] sm:text-xl">
-                Clubs &amp; Countries
+        <section className="space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-4 px-1">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2.5">
+                <span className="h-px w-5 bg-[#d8d8e0]" />
+                <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#6e6e77]">
+                  Follow Your Side
+                </span>
+              </div>
+              <h2 className="font-display text-2xl font-bold tracking-tight text-[#0d0d0f] sm:text-3xl">
+                Find your <span className="text-[#7c3aed]">club &amp; country.</span>
               </h2>
-              <p className="text-xs text-[#6e6e77]">
-                Jump straight to matchday reactions by team
+              <p className="text-xs text-[#6e6e77] sm:text-sm">
+                The clubs, countries, and competitions we keep coming back to.
               </p>
             </div>
             <Link
               href="/reactions"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#d8d8e0] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:border-[#7c3aed] hover:text-[#7c3aed]"
+              className="inline-flex items-center gap-1.5 border-b border-[#0d0d0f] pb-1 text-xs font-semibold text-[#0d0d0f] transition-colors hover:border-[#7c3aed] hover:text-[#7c3aed]"
             >
-              See all <ArrowRight className="h-3.5 w-3.5" />
+              See all teams <ArrowRight className="h-3.5 w-3.5 text-[#7c3aed]" />
             </Link>
           </div>
 
@@ -348,13 +355,7 @@ async function HomeContent() {
 
 export default function HomePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="mx-auto max-w-6xl px-4 py-16 text-sm text-[#6e6e77]">
-          Loading Kombo...
-        </div>
-      }
-    >
+    <Suspense fallback={<HomeSkeleton />}>
       <HomeContent />
     </Suspense>
   );

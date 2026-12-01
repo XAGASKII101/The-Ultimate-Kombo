@@ -2,10 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { ArrowLeft, Calendar, Clock, ExternalLink, Tv } from "lucide-react";
+import { ArrowLeft, Calendar, Clock, Tv } from "lucide-react";
 import { readStore } from "@/lib/store";
+import { getEffectiveVideoSources } from "@/lib/video";
+import { ArticleAudioPlayer } from "@/components/ArticleAudioPlayer";
 import { FolderBadge } from "@/components/FolderBadge";
-import { YouTubePlayer } from "@/components/YouTubePlayer";
+import { MultiPlatformPlayer } from "@/components/MultiPlatformPlayer";
+import { ArticleDetailSkeleton } from "@/components/PageSkeletons";
 import { TelegramIcon } from "@/components/SocialIcons";
 
 interface ArticleDetailProps {
@@ -88,6 +91,13 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
             </span>
           </div>
 
+          {/* Free Text-to-Speech Audio Player */}
+          <ArticleAudioPlayer
+            title={article.headline}
+            text={article.bodyParagraphs.join("\n\n")}
+            label={`Listen to Article (${article.readMinutes} min read)`}
+          />
+
           <div className="space-y-5 text-base leading-[1.82] text-[#27272a]">
             {article.bodyParagraphs.map((para, idx) => (
               <p key={idx}>{para}</p>
@@ -116,7 +126,7 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
           </div>
         </article>
 
-        {/* Right: Sticky Paired YouTube Reaction Video */}
+        {/* Right: Sticky Paired Multi-Platform Reaction Video */}
         <aside className="lg:col-span-5">
           <div className="sticky top-24 space-y-5 rounded-xl border border-[#d8d8e0] bg-white p-5">
             <div className="flex items-center justify-between border-b border-dashed border-[#e5e5ea] pb-3">
@@ -131,8 +141,8 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
               )}
             </div>
 
-            <YouTubePlayer
-              youtubeId={article.youtubeId}
+            <MultiPlatformPlayer
+              sources={getEffectiveVideoSources(pairedReaction || article)}
               title={pairedReaction?.title || article.headline}
               thumbnailUrl={article.thumbnailUrl}
               durationLabel={pairedReaction?.durationLabel}
@@ -151,16 +161,6 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
                 </p>
               </div>
             )}
-
-            <a
-              href={article.youtubeUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] px-4 py-2.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:border-[#7c3aed] hover:bg-[#7c3aed] hover:text-white"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              Watch on YouTube
-            </a>
           </div>
         </aside>
       </div>
@@ -196,13 +196,7 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
 
 export default function ArticleDetailPage(props: ArticleDetailProps) {
   return (
-    <Suspense
-      fallback={
-        <div className="mx-auto max-w-6xl px-4 py-16 text-sm text-[#6e6e77]">
-          Loading article and paired video...
-        </div>
-      }
-    >
+    <Suspense fallback={<ArticleDetailSkeleton />}>
       <ArticleDetailContent params={props.params} />
     </Suspense>
   );

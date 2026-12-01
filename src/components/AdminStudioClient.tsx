@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   User,
   onAuthStateChanged,
@@ -20,6 +20,8 @@ import {
   Layers,
   Lock,
   LogOut,
+  Mic,
+  MicOff,
   Plus,
   RefreshCw,
   Search,
@@ -38,9 +40,19 @@ import {
   KomboStore,
   PickStatus,
   PodcastTopic,
+  VideoPlatform,
 } from "@/lib/types";
-import { parseYouTubeUrl, polishTranscriptDraft } from "@/lib/youtube";
+import {
+  parseFacebookUrl,
+  parseTikTokUrl,
+  parseXEmbedOrUrl,
+  parseYouTubeUrl,
+  PLATFORM_LABELS,
+} from "@/lib/video";
+import { polishTranscriptDraft } from "@/lib/youtube";
+import { ArticleAudioPlayer } from "./ArticleAudioPlayer";
 import { FolderCrest } from "./FolderCrest";
+import { StudioSkeleton } from "./PageSkeletons";
 
 interface AdminStudioClientProps {
   initialStore: KomboStore;
@@ -71,13 +83,23 @@ export function AdminStudioClient({
   );
   const nowMs = new Date(nowIso).getTime();
 
-  // --- 1-Click Video-to-Article State ---
+  // --- 1-Click Multi-Platform Video-to-Article State ---
+  const [tiktokUrl, setTiktokUrl] = useState("");
+  const [xInput, setXInput] = useState("");
   const [youtubeUrl, setYoutubeUrl] = useState("");
+  const [facebookUrl, setFacebookUrl] = useState("");
+  const [primaryPlatform, setPrimaryPlatform] = useState<VideoPlatform>("tiktok");
+  const [customThumbUrl, setCustomThumbUrl] = useState("");
   const [videoTitle, setVideoTitle] = useState("");
   const [matchLabel, setMatchLabel] = useState("Champions League • Full-Time");
   const [durationLabel, setDurationLabel] = useState("05:10");
   const [summary, setSummary] = useState("");
   const [rawTranscript, setRawTranscript] = useState("");
+  const [aiMinutes, setAiMinutes] = useState<number>(8);
+  const [transcribing, setTranscribing] = useState(false);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [dictating, setDictating] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const [headline, setHeadline] = useState("");
   const [articleBody, setArticleBody] = useState("");
   const [selectedFolders, setSelectedFolders] = useState<string[]>([
@@ -130,7 +152,19 @@ export function AdminStudioClient({
   const [podYoutube, setPodYoutube] = useState("");
   const [podHighlights, setPodHighlights] = useState("");
 
+  const parsedTikTok = useMemo(() => parseTikTokUrl(tiktokUrl), [tiktokUrl]);
+  const parsedX = useMemo(() => parseXEmbedOrUrl(xInput), [xInput]);
   const parsedYouTube = useMemo(() => parseYouTubeUrl(youtubeUrl), [youtubeUrl]);
+  const parsedFacebook = useMemo(() => parseFacebookUrl(facebookUrl), [facebookUrl]);
+
+  const availablePlatforms = useMemo(() => {
+    const list: VideoPlatform[] = [];
+    if (parsedTikTok) list.push("tiktok");
+    if (parsedX) list.push("x");
+    if (parsedYouTube) list.push("youtube");
+    if (parsedFacebook) list.push("facebook");
+    return list;
+  }, [parsedTikTok, parsedX, parsedYouTube, parsedFacebook]);
 
   const allAvailableFolders = useMemo(
     () => mergeAllFolders(store.customFolders),
@@ -297,6 +331,166 @@ export function AdminStudioClient({
     }
   }
 
+  async function handleExtractTranscript() {
+    if (availablePlatforms.length === 0) {
+      setToast({
+        type: "err",
+        text: "Paste a TikTok, X, or YouTube link first to fetch captions/post context.",
+      });
+      return;
+    }
+    setTranscribing(true);
+    setToast(null);
+    try {
+      const res = await authFetch("/api/transcribe", {
+        method: "POST",
+        body: JSON.stringify({
+          youtubeUrl,
+          tiktokUrl,
+          xInput,
+          facebookUrl,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not extract transcript");
+      if (data.transcript) {
+        setRawTranscript((prev) =>
+          prev.trim() ? `${prev.trim()}\n\n${data.transcript}` : data.transcript
+        );
+      }
+      if (data.suggestedThumbnail && !customThumbUrl.trim()) {
+        setCustomThumbUrl(data.suggestedThumbnail);
+      }
+      setToast({
+        type: data.transcript ? "ok" : "err",
+        text: data.note,
+      });
+    } catch (err) {
+      setToast({
+        type: "err",
+        text: err instanceof Error ? err.message : "Failed to extract captions",
+      });
+    } finally {
+      setTranscribing(false);
+    }
+  }
+
+  function handleToggleMicDictate() {
+    if (dictating && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setDictating(false);
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        continuous: boolean;
+        interimResults: boolean;
+        lang: string;
+        onresult: (e: {
+          results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+        }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        continuous: boolean;
+        interimResults: boolean;
+        lang: string;
+        onresult: (e: {
+          results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+        }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+
+    const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechCtor) {
+      setToast({
+        type: "err",
+        text: "Live browser speech recognition is supported in Chrome or Edge. You can still paste transcript notes directly.",
+      });
+      return;
+    }
+
+    const recognition = new SpeechCtor();
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    recognition.lang = "en-US";
+
+    recognition.onresult = (event) => {
+      const captured: string[] = [];
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        if (res.isFinal && res[0]?.transcript) {
+          captured.push(res[0].transcript.trim());
+        }
+      }
+      if (captured.length > 0) {
+        const latest = captured[captured.length - 1];
+        setRawTranscript((prev) => (prev.trim() ? `${prev.trim()} ${latest}` : latest));
+      }
+    };
+
+    recognition.onerror = () => {
+      setDictating(false);
+    };
+    recognition.onend = () => {
+      setDictating(false);
+    };
+
+    recognitionRef.current = recognition;
+    setDictating(true);
+    recognition.start();
+  }
+
+  async function handleGenerateAiArticle() {
+    if (!rawTranscript.trim() && !videoTitle.trim()) {
+      setToast({
+        type: "err",
+        text: "Add a video title or spoken transcript first for the AI Article Writer.",
+      });
+      return;
+    }
+    setAiGenerating(true);
+    setToast(null);
+    try {
+      const folderNames = selectedFolders
+        .map((slug) => allAvailableFolders.find((f) => f.slug === slug)?.name || slug);
+      const res = await authFetch("/api/ai-article", {
+        method: "POST",
+        body: JSON.stringify({
+          transcript: rawTranscript,
+          title: videoTitle,
+          matchLabel,
+          folders: folderNames,
+          targetMinutes: aiMinutes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to generate AI article");
+      if (data.headline) setHeadline(data.headline);
+      if (data.summary) setSummary(data.summary);
+      if (data.bodyText) setArticleBody(data.bodyText);
+      setToast({
+        type: "ok",
+        text: `${data.readMinutes}-min long-form article generated (${data.wordCount} words) via ${data.engineUsed}. Review & publish!`,
+      });
+    } catch (err) {
+      setToast({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not generate AI article",
+      });
+    } finally {
+      setAiGenerating(false);
+    }
+  }
+
   function handleAutoPolish() {
     if (!rawTranscript.trim()) {
       setToast({
@@ -319,10 +513,10 @@ export function AdminStudioClient({
   async function handlePublishPipeline(e: React.FormEvent) {
     e.preventDefault();
     setToast(null);
-    if (!parsedYouTube) {
+    if (availablePlatforms.length === 0) {
       setToast({
         type: "err",
-        text: "Please enter a valid YouTube URL (watch, shorts, or youtu.be link).",
+        text: "Paste at least one valid video link or embed code (TikTok, X, YouTube, or Facebook).",
       });
       return;
     }
@@ -337,10 +531,19 @@ export function AdminStudioClient({
     setPublishingPipeline(true);
     try {
       const slotNum = heroSlot ? (Number(heroSlot) as 1 | 2 | 3) : null;
+      const effectivePrimary = availablePlatforms.includes(primaryPlatform)
+        ? primaryPlatform
+        : availablePlatforms[0];
+
       const res = await authFetch("/api/publish", {
         method: "POST",
         body: JSON.stringify({
-          youtubeUrl,
+          youtubeUrl: youtubeUrl.trim() || undefined,
+          tiktokUrl: tiktokUrl.trim() || undefined,
+          xInput: xInput.trim() || undefined,
+          facebookUrl: facebookUrl.trim() || undefined,
+          primaryPlatform: effectivePrimary,
+          thumbnailUrl: customThumbUrl.trim() || undefined,
           title: videoTitle,
           summary,
           matchLabel,
@@ -365,7 +568,11 @@ export function AdminStudioClient({
           : "Published simultaneously to Firestore, Matchday Reactions & Articles!",
         link: `/articles/${data.article.slug}`,
       });
+      setTiktokUrl("");
+      setXInput("");
       setYoutubeUrl("");
+      setFacebookUrl("");
+      setCustomThumbUrl("");
       setVideoTitle("");
       setSummary("");
       setRawTranscript("");
@@ -659,11 +866,7 @@ export function AdminStudioClient({
   }
 
   if (!authReady) {
-    return (
-      <div className="rounded-xl border border-[#d8d8e0] bg-white p-8 text-sm text-[#6e6e77]">
-        Checking Firebase Authentication session...
-      </div>
-    );
+    return <StudioSkeleton />;
   }
 
   if (!authUser) {
@@ -873,24 +1076,131 @@ export function AdminStudioClient({
               <Sparkles className="h-5 w-5 text-[#7c3aed]" />
             </div>
 
-            {/* Step 1: YouTube URL */}
-            <div className="space-y-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#7c3aed]">
-                Step 1: Paste Kombo YouTube URL *
-              </label>
-              <input
-                required
-                type="text"
-                value={youtubeUrl}
-                onChange={(e) => setYoutubeUrl(e.target.value)}
-                placeholder="https://www.youtube.com/watch?v=... or youtu.be/..."
-                className="w-full rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] px-4 py-2.5 text-sm text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:bg-white focus:outline-none"
-              />
-              {youtubeUrl.trim() && !parsedYouTube && (
-                <p className="text-xs font-medium text-red-600">
-                  Could not detect a valid 11-character YouTube video ID yet.
-                </p>
+            {/* Step 1: Multi-Platform Video Links & Embeds */}
+            <div className="space-y-3 rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-[#7c3aed]">
+                  Step 1: Video Sources (TikTok, X, YouTube &amp; Facebook) *
+                </label>
+                <span className="text-[11px] font-semibold text-[#6e6e77]">
+                  Add 1 main source + optional watch-along links
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#6e6e77]">
+                    TikTok Video URL
+                  </label>
+                  <input
+                    type="text"
+                    value={tiktokUrl}
+                    onChange={(e) => setTiktokUrl(e.target.value)}
+                    placeholder="https://www.tiktok.com/@.../video/..."
+                    className="w-full rounded-lg border border-[#d8d8e0] bg-white px-3.5 py-2 text-xs text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                  />
+                  {tiktokUrl.trim() && !parsedTikTok && (
+                    <p className="mt-1 text-[11px] text-red-600">Invalid TikTok URL</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#6e6e77]">
+                    YouTube URL (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={youtubeUrl}
+                    onChange={(e) => setYoutubeUrl(e.target.value)}
+                    placeholder="https://www.youtube.com/watch?v=... or youtu.be/..."
+                    className="w-full rounded-lg border border-[#d8d8e0] bg-white px-3.5 py-2 text-xs text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                  />
+                  {youtubeUrl.trim() && !parsedYouTube && (
+                    <p className="mt-1 text-[11px] text-red-600">Invalid YouTube URL</p>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[#6e6e77]">
+                  X (Twitter) Post URL or Pasted Embed Code
+                </label>
+                <textarea
+                  rows={2}
+                  value={xInput}
+                  onChange={(e) => setXInput(e.target.value)}
+                  placeholder='Paste https://x.com/.../status/... OR full <blockquote class="twitter-tweet"> embed HTML'
+                  className="w-full rounded-lg border border-[#d8d8e0] bg-white px-3.5 py-2 text-xs text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                />
+                {xInput.trim() && !parsedX && (
+                  <p className="mt-1 text-[11px] text-red-600">
+                    Could not detect an X / Twitter status link inside that code.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#6e6e77]">
+                    Facebook Video / Reel URL
+                  </label>
+                  <input
+                    type="text"
+                    value={facebookUrl}
+                    onChange={(e) => setFacebookUrl(e.target.value)}
+                    placeholder="https://www.facebook.com/.../videos/..."
+                    className="w-full rounded-lg border border-[#d8d8e0] bg-white px-3.5 py-2 text-xs text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                  />
+                  {facebookUrl.trim() && !parsedFacebook && (
+                    <p className="mt-1 text-[11px] text-red-600">Invalid Facebook URL</p>
+                  )}
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-[#6e6e77]">
+                    Cover Image URL (Optional for TikTok/X)
+                  </label>
+                  <input
+                    type="url"
+                    value={customThumbUrl}
+                    onChange={(e) => setCustomThumbUrl(e.target.value)}
+                    placeholder="Auto from YouTube / TikTok or paste image URL"
+                    className="w-full rounded-lg border border-[#d8d8e0] bg-white px-3.5 py-2 text-xs text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Active Default Player Selector */}
+              {availablePlatforms.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-[#d8d8e0] pt-3">
+                  <span className="text-xs font-semibold text-[#0d0d0f]">
+                    Active Default Player:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {availablePlatforms.map((platform) => {
+                      const active =
+                        (availablePlatforms.includes(primaryPlatform)
+                          ? primaryPlatform
+                          : availablePlatforms[0]) === platform;
+                      return (
+                        <button
+                          key={platform}
+                          type="button"
+                          onClick={() => setPrimaryPlatform(platform)}
+                          className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                            active
+                              ? "border-[#7c3aed] bg-[#7c3aed] text-white"
+                              : "border-[#d8d8e0] bg-white text-[#0d0d0f] hover:border-[#7c3aed]"
+                          }`}
+                        >
+                          {PLATFORM_LABELS[platform]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
+
               {parsedYouTube && (
                 <div className="flex items-center gap-3 rounded-lg border border-emerald-600/20 bg-emerald-50/70 p-2.5 text-xs text-emerald-800">
                   <img
@@ -899,8 +1209,8 @@ export function AdminStudioClient({
                     className="h-12 w-20 rounded object-cover"
                   />
                   <div>
-                    <p className="font-bold">YouTube ID detected: {parsedYouTube.videoId}</p>
-                    <p>Ready for Matchday Reactions embed</p>
+                    <p className="font-bold">YouTube preview linked ({parsedYouTube.videoId})</p>
+                    <p>Ready for Matchday Reactions</p>
                   </div>
                 </div>
               )}
@@ -929,7 +1239,7 @@ export function AdminStudioClient({
                     type="text"
                     value={matchLabel}
                     onChange={(e) => setMatchLabel(e.target.value)}
-                    className="w-full rounded-2xl border border-[#e5e5ea] bg-[#f2f2f5] px-3 py-2.5 text-sm text-[#0d0d0f] focus:border-[#7c3aed] focus:bg-white focus:outline-none"
+                    className="w-full rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] px-3 py-2.5 text-sm text-[#0d0d0f] focus:border-[#7c3aed] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
@@ -940,38 +1250,119 @@ export function AdminStudioClient({
                     type="text"
                     value={durationLabel}
                     onChange={(e) => setDurationLabel(e.target.value)}
-                    className="w-full rounded-2xl border border-[#e5e5ea] bg-[#f2f2f5] px-3 py-2.5 text-sm text-[#0d0d0f] focus:border-[#7c3aed] focus:bg-white focus:outline-none"
+                    className="w-full rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] px-3 py-2.5 text-sm text-[#0d0d0f] focus:border-[#7c3aed] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Step 2: Raw Transcript + Auto-Polish */}
-            <div className="space-y-2">
+            {/* Step 2: Free Transcript Extractor, Live Mic Dictate, TTS & AI Long-Form Writer */}
+            <div className="space-y-3 rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-[#7c3aed]">
-                  Step 2: Raw Transcript / Voice Notes
+                  Step 2: Video Transcript / Voice Notes
                 </label>
-                <button
-                  type="button"
-                  onClick={handleAutoPolish}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0d0d0f] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#7c3aed]"
-                >
-                  <Wand2 className="h-3.5 w-3.5" />
-                  Auto-Polish Transcript → Article
-                </button>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={transcribing}
+                    onClick={handleExtractTranscript}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#d8d8e0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:border-[#7c3aed] hover:text-[#7c3aed] disabled:opacity-50"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#7c3aed]" />
+                    {transcribing ? "Extracting..." : "Auto-Fetch Captions (Free)"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleMicDictate}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      dictating
+                        ? "border-red-500 bg-red-600 text-white"
+                        : "border-[#d8d8e0] bg-white text-[#0d0d0f] hover:border-[#7c3aed]"
+                    }`}
+                  >
+                    {dictating ? (
+                      <>
+                        <MicOff className="h-3.5 w-3.5" />
+                        Stop Dictate
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="h-3.5 w-3.5 text-[#7c3aed]" />
+                        Live Mic Dictate
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
+
               <textarea
                 rows={4}
                 value={rawTranscript}
                 onChange={(e) => setRawTranscript(e.target.value)}
-                placeholder="[00:12] Yo guys listen to what Barcelona just did in the 90th minute... (paste raw transcript and click Auto-Polish)"
-                className="w-full rounded-2xl border border-[#e5e5ea] bg-[#f2f2f5] px-4 py-3 text-sm text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:bg-white focus:outline-none"
+                placeholder="Click 'Auto-Fetch Captions' after pasting a video link, use 'Live Mic Dictate' while playing TikTok/X audio, or paste Kombo's raw spoken quotes..."
+                className="w-full rounded-lg border border-[#d8d8e0] bg-white px-4 py-3 text-sm text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
               />
+
+              {rawTranscript.trim() && (
+                <ArticleAudioPlayer
+                  text={rawTranscript}
+                  compact
+                  label="TTS Audio Preview: Kombo's Transcript"
+                />
+              )}
+
+              {/* Free AI Long-Form Article Generator (6 to 15 min read) */}
+              <div className="space-y-3 rounded-lg border border-[#7c3aed]/25 bg-[#f3eeff]/65 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-[#0d0d0f]">
+                      Free AI Long-Form Article Writer ({aiMinutes} min read ≈{" "}
+                      {aiMinutes * 185} words)
+                    </p>
+                    <p className="text-[11px] text-[#6e6e77]">
+                      Formulates a 6–15 minute deep-dive article directly from Kombo&apos;s words
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAutoPolish}
+                      className="rounded-md border border-[#d8d8e0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0d0d0f] hover:border-[#0d0d0f]"
+                    >
+                      Quick Clean
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aiGenerating}
+                      onClick={handleGenerateAiArticle}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#7c3aed] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#6d28d9] disabled:opacity-60"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" />
+                      {aiGenerating
+                        ? "Writing Article..."
+                        : `AI Write ${aiMinutes}-Min Article`}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <span className="text-[11px] font-semibold text-[#6e6e77]">6 min</span>
+                  <input
+                    type="range"
+                    min={6}
+                    max={15}
+                    value={aiMinutes}
+                    onChange={(e) => setAiMinutes(Number(e.target.value))}
+                    className="flex-1 accent-[#7c3aed]"
+                  />
+                  <span className="text-[11px] font-semibold text-[#6e6e77]">15 min</span>
+                </div>
+              </div>
             </div>
 
             {/* Polished Editorial Fields */}
-            <div className="space-y-4 rounded-2xl border border-[#e5e5ea] bg-[#f6f6f8] p-4">
+            <div className="space-y-4 rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] p-4">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-[#6e6e77]">
                   Polished SEO Article Headline *
@@ -982,7 +1373,7 @@ export function AdminStudioClient({
                   value={headline}
                   onChange={(e) => setHeadline(e.target.value)}
                   placeholder="How Barcelona's Stoppage-Time Mentality Turned Europe Upside Down"
-                  className="w-full rounded-2xl border border-[#e5e5ea] bg-white px-4 py-2.5 text-sm text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                  className="w-full rounded-lg border border-[#d8d8e0] bg-white px-4 py-2.5 text-sm text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
                 />
               </div>
 
@@ -995,7 +1386,7 @@ export function AdminStudioClient({
                   value={summary}
                   onChange={(e) => setSummary(e.target.value)}
                   placeholder="2-sentence hook shown on Home, Matchday Reactions, and Articles..."
-                  className="w-full rounded-2xl border border-[#e5e5ea] bg-white px-4 py-2.5 text-sm text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                  className="w-full rounded-lg border border-[#d8d8e0] bg-white px-4 py-2.5 text-sm text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
                 />
               </div>
 
@@ -1004,19 +1395,28 @@ export function AdminStudioClient({
                   <label className="text-xs font-semibold text-[#6e6e77]">
                     Polished Article Body (blank line between paragraphs) *
                   </label>
-                  <span className="font-mono text-[11px] text-[#6e6e77]">
+                  <span className="font-mono text-[11px] text-[#7c3aed]">
                     {articleMetrics.words} words · ~{articleMetrics.readMin} min read
                   </span>
                 </div>
                 <textarea
                   required
-                  rows={7}
+                  rows={8}
                   value={articleBody}
                   onChange={(e) => setArticleBody(e.target.value)}
                   placeholder="Clean, sharp editorial prose that pairs alongside Kombo's reaction video..."
-                  className="w-full rounded-2xl border border-[#e5e5ea] bg-white px-4 py-3 text-sm leading-relaxed text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                  className="w-full rounded-lg border border-[#d8d8e0] bg-white px-4 py-3 text-sm leading-relaxed text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
                 />
               </div>
+
+              {articleBody.trim() && (
+                <ArticleAudioPlayer
+                  title={headline}
+                  text={articleBody}
+                  compact
+                  label={`TTS Audio Check: Generated Article (~${articleMetrics.readMin} min)`}
+                />
+              )}
             </div>
           </div>
 

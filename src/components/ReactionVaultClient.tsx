@@ -18,6 +18,7 @@ import {
 } from "@/lib/folders";
 import { searchReactions } from "@/lib/search";
 import { FolderCategory, ReactionItem, SmartFolder } from "@/lib/types";
+import { getAvailablePlatforms, getEffectiveVideoSources, PLATFORM_LABELS } from "@/lib/video";
 import { FolderBadge } from "./FolderBadge";
 import { FolderCrest } from "./FolderCrest";
 import { MediaThumb } from "./MediaThumb";
@@ -407,83 +408,98 @@ export function ReactionVaultClient({
         </div>
       ) : (
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {filteredReactions.map((rx) => (
-            <div
-              key={rx.id}
-              className="group flex flex-col justify-between overflow-hidden rounded-xl border border-[#d8d8e0] bg-white transition-all hover:border-[#7c3aed] hover:shadow-2xs"
-            >
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setActiveVideo(rx)}
-                  className="relative block aspect-video w-full overflow-hidden bg-[#0d0d0f] text-left"
-                >
-                  <MediaThumb
-                    src={rx.thumbnailUrl}
-                    alt={rx.title}
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#0d0d0f] shadow-lg transition-all group-hover:scale-110 group-hover:bg-[#7c3aed] group-hover:text-white">
-                      <Play className="ml-0.5 h-5 w-5 fill-current" />
-                    </div>
-                  </div>
-                  <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-semibold text-white">
-                    <span className="rounded-md bg-black/75 px-2.5 py-0.5">
-                      {rx.matchLabel}
-                    </span>
-                    <span className="rounded-md bg-black/75 px-2.5 py-0.5 font-mono">
-                      {rx.durationLabel}
-                    </span>
-                  </div>
-                </button>
-
-                <div className="space-y-2.5 p-5">
-                  <div className="flex flex-wrap gap-1.5">
-                    {rx.folderSlugs.map((slug) => (
-                      <FolderBadge
-                        key={slug}
-                        slug={slug}
-                        customFolders={customFolders}
-                        clickable={false}
-                      />
-                    ))}
-                  </div>
+          {filteredReactions.map((rx) => {
+            const platforms = getAvailablePlatforms(getEffectiveVideoSources(rx));
+            return (
+              <div
+                key={rx.id}
+                className="group flex flex-col justify-between overflow-hidden rounded-xl border border-[#d8d8e0] bg-white transition-all hover:border-[#7c3aed] hover:shadow-2xs"
+              >
+                <div>
                   <button
                     type="button"
                     onClick={() => setActiveVideo(rx)}
-                    className="text-left"
+                    className="relative block aspect-video w-full overflow-hidden bg-[#0d0d0f] text-left"
                   >
-                    <h3 className="font-display text-base font-bold leading-snug text-[#0d0d0f] transition-colors group-hover:text-[#7c3aed]">
-                      {rx.title}
-                    </h3>
+                    <MediaThumb
+                      src={rx.thumbnailUrl}
+                      alt={rx.title}
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#0d0d0f] shadow-lg transition-all group-hover:scale-110 group-hover:bg-[#7c3aed] group-hover:text-white">
+                        <Play className="ml-0.5 h-5 w-5 fill-current" />
+                      </div>
+                    </div>
+                    <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-semibold text-white">
+                      <span className="rounded-md bg-black/75 px-2.5 py-0.5">
+                        {rx.matchLabel}
+                      </span>
+                      <span className="rounded-md bg-black/75 px-2.5 py-0.5 font-mono">
+                        {rx.durationLabel}
+                      </span>
+                    </div>
                   </button>
-                  <p className="line-clamp-2 text-xs leading-relaxed text-[#6e6e77]">
-                    {rx.summary}
-                  </p>
+
+                  <div className="space-y-2.5 p-5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {rx.folderSlugs.map((slug) => (
+                        <FolderBadge
+                          key={slug}
+                          slug={slug}
+                          customFolders={customFolders}
+                          clickable={false}
+                        />
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveVideo(rx)}
+                      className="text-left"
+                    >
+                      <h3 className="font-display text-base font-bold leading-snug text-[#0d0d0f] transition-colors group-hover:text-[#7c3aed]">
+                        {rx.title}
+                      </h3>
+                    </button>
+                    <p className="line-clamp-2 text-xs leading-relaxed text-[#6e6e77]">
+                      {rx.summary}
+                    </p>
+                    {platforms.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {platforms.map((p) => (
+                          <span
+                            key={p}
+                            className="rounded-sm border border-[#e5e5ea] bg-[#f6f6f8] px-1.5 py-0.5 text-[10px] font-semibold text-[#6e6e77]"
+                          >
+                            {PLATFORM_LABELS[p]}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#e5e5ea] px-5 py-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveVideo(rx)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:text-[#7c3aed]"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Watch Video
+                  </button>
+                  <Link
+                    href={`/articles/${rx.articleSlug}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] px-3 py-1.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:border-[#7c3aed] hover:bg-[#7c3aed] hover:text-white"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    Read Article
+                  </Link>
                 </div>
               </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#e5e5ea] px-5 py-3.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveVideo(rx)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:text-[#7c3aed]"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  Watch Video
-                </button>
-                <Link
-                  href={`/articles/${rx.articleSlug}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] px-3 py-1.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:border-[#7c3aed] hover:bg-[#7c3aed] hover:text-white"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  Read Article
-                </Link>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
