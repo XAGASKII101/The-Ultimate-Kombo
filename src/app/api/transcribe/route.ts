@@ -20,6 +20,7 @@ function decodeXmlEntities(text: string): string {
     )
     .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(Number(dec)))
     .replace(/<[^>]+>/g, " ")
+    .replace(/\[(?:♪+|Music|Applause|Laughter)\]/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -37,33 +38,57 @@ function parseJson3Captions(raw: string): string {
         if (seg.utf8) words.push(seg.utf8);
       }
     }
-    return words.join("").replace(/\s+/g, " ").trim();
+    return words
+      .join("")
+      .replace(/\[(?:♪+|Music|Applause|Laughter)\]/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   } catch {
     return "";
   }
 }
 
+function extractXmlCaptionLines(xml: string): string {
+  // YouTube timedtext format="3" uses <p ...><s>word</s></p>; legacy uses <text ...>...</text>
+  const pMatches = [...xml.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)]
+    .map((m) => decodeXmlEntities(m[1]))
+    .filter(Boolean);
+  if (pMatches.length > 0) {
+    return polishTranscriptDraft(pMatches.join(" "));
+  }
+
+  const textMatches = [...xml.matchAll(/<text\b[^>]*>([\s\S]*?)<\/text>/g)]
+    .map((m) => decodeXmlEntities(m[1]))
+    .filter(Boolean);
+  if (textMatches.length > 0) {
+    return polishTranscriptDraft(textMatches.join(" "));
+  }
+
+  return "";
+}
+
 async function downloadCaptionTrackText(baseUrl: string): Promise<string> {
-  // Try json3 first (cleanest word-by-word spoken text), then XML fallback
+  // Try json3 first (cleanest word-by-word segments), then timedtext XML (<p> and <text>)
   try {
     const jsonUrl = baseUrl.includes("fmt=") ? baseUrl : `${baseUrl}&fmt=json3`;
-    const jsonRes = await fetch(jsonUrl, { signal: AbortSignal.timeout(8000) });
+    const jsonRes = await fetch(jsonUrl, { signal: AbortSignal.timeout(10000) });
     if (jsonRes.ok) {
-      const jsonText = parseJson3Captions(await jsonRes.text());
-      if (jsonText.length > 25) return polishTranscriptDraft(jsonText);
+      const rawJson = await jsonRes.text();
+      if (rawJson.trim()) {
+        const jsonText = parseJson3Captions(rawJson);
+        if (jsonText.length > 15) return polishTranscriptDraft(jsonText);
+      }
     }
   } catch {
     // fallback below
   }
 
   try {
-    const xmlRes = await fetch(baseUrl, { signal: AbortSignal.timeout(8000) });
+    const xmlRes = await fetch(baseUrl, { signal: AbortSignal.timeout(10000) });
     if (xmlRes.ok) {
       const xml = await xmlRes.text();
-      const lines = [...xml.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/g)]
-        .map((m) => decodeXmlEntities(m[1]))
-        .filter(Boolean);
-      if (lines.length > 0) return polishTranscriptDraft(lines.join(" "));
+      const extracted = extractXmlCaptionLines(xml);
+      if (extracted.length > 15) return extracted;
     }
   } catch {
     // fallback below
@@ -71,90 +96,127 @@ async function downloadCaptionTrackText(baseUrl: string): Promise<string> {
   return "";
 }
 
-async function fetchYouTubeSpokenCaptions(videoId: string): Promise<string> {
-  // Strategy 1: YouTube Innertube player API (bypasses watch-page bot gating reliably)
-  try {
-    const innertube = await fetch(
-      "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "User-Agent": "com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip",
-        },
-        body: JSON.stringify({
-          context: {
-            client: {
-              clientName: "ANDROID",
-              clientVersion: "19.09.37",
-              androidSdkVersion: 30,
-              hl: "en",
-              gl: "US",
-            },
-          },
-          videoId,
-        }),
-        signal: AbortSignal.timeout(9000),
-      }
-    );
+function pickPreferredCaptionTrack(
+  tracks: Array<{ baseUrl?: string; languageCode?: string; kind?: string }>
+) {
+  return (
+    tracks.find((t) => t.languageCode?.startsWith("en") && t.kind !== "asr") ||
+    tracks.find((t) => t.languageCode?.startsWith("en")) ||
+    tracks[0]
+  );
+}
 
-    if (innertube.ok) {
-      const payload = (await innertube.json()) as {
-        captions?: {
-          playerCaptionsTracklistRenderer?: {
-            captionTracks?: Array<{ baseUrl?: string; languageCode?: string; kind?: string }>;
-          };
+async function fetchYouTubeSpokenCaptions(videoId: string): Promise<string> {
+  let innertubeKey = "";
+
+  // Strategy 1: Direct ANDROID_VR Innertube call (returns unlocked timedtext URLs!)
+  const tryInnertubeClient = async (key?: string) => {
+    const endpoint = key
+      ? `https://www.youtube.com/youtubei/v1/player?key=${encodeURIComponent(key)}`
+      : "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent":
+          "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: "ANDROID_VR",
+            clientVersion: "1.56.21",
+            androidSdkVersion: 32,
+            hl: "en",
+            gl: "US",
+          },
+        },
+        videoId,
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+
+    if (!res.ok) return "";
+    const payload = (await res.json()) as {
+      captions?: {
+        playerCaptionsTracklistRenderer?: {
+          captionTracks?: Array<{ baseUrl?: string; languageCode?: string; kind?: string }>;
         };
       };
-      const tracks =
-        payload.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
-      if (tracks.length > 0) {
-        const picked =
-          tracks.find((t) => t.languageCode?.startsWith("en") && t.kind !== "asr") ||
-          tracks.find((t) => t.languageCode?.startsWith("en")) ||
-          tracks[0];
-        if (picked?.baseUrl) {
-          const spoken = await downloadCaptionTrackText(picked.baseUrl);
-          if (spoken) return spoken;
-        }
-      }
-    }
+    };
+    const tracks =
+      payload.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+    const picked = pickPreferredCaptionTrack(tracks);
+    if (!picked?.baseUrl) return "";
+    return await downloadCaptionTrackText(picked.baseUrl);
+  };
+
+  try {
+    const direct = await tryInnertubeClient();
+    if (direct) return direct;
   } catch {
-    // continue to HTML fallback
+    // continue to watch page HTML key extraction
   }
 
-  // Strategy 2: Watch page HTML captionTracks regex
+  // Strategy 2: Watch page HTML -> extract INNERTUBE_API_KEY + captionTracks
   try {
     const pageRes = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
         "Accept-Language": "en-US,en;q=0.9",
       },
-      signal: AbortSignal.timeout(9000),
+      signal: AbortSignal.timeout(14000),
     });
-    if (!pageRes.ok) return "";
-    const html = await pageRes.text();
-    const match = html.match(/"captionTracks":(\[.*?\])/);
-    if (!match) return "";
-    const tracks = JSON.parse(match[1]) as Array<{ baseUrl: string; languageCode: string }>;
-    const preferred =
-      tracks.find((t) => t.languageCode?.startsWith("en")) || tracks[0];
-    if (!preferred?.baseUrl) return "";
-    return await downloadCaptionTrackText(preferred.baseUrl);
+    if (pageRes.ok) {
+      const html = await pageRes.text();
+      innertubeKey = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1] || "";
+
+      if (innertubeKey) {
+        const vrWithKey = await tryInnertubeClient(innertubeKey).catch(() => "");
+        if (vrWithKey) return vrWithKey;
+      }
+
+      const match = html.match(/"captionTracks":(\[.*?\])/);
+      if (match) {
+        const tracks = JSON.parse(match[1]) as Array<{
+          baseUrl: string;
+          languageCode: string;
+          kind?: string;
+        }>;
+        const preferred = pickPreferredCaptionTrack(tracks);
+        if (preferred?.baseUrl) {
+          const fromHtmlTrack = await downloadCaptionTrackText(preferred.baseUrl);
+          if (fromHtmlTrack) return fromHtmlTrack;
+        }
+      }
+    }
   } catch {
-    return "";
+    // ignore
   }
+
+  return "";
+}
+
+function normalizeTikWmUrl(raw?: string): string {
+  if (!raw) return "";
+  if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
+  if (raw.startsWith("//")) return `https:${raw}`;
+  if (raw.startsWith("/")) return `https://www.tikwm.com${raw}`;
+  return raw;
 }
 
 async function fetchTikTokMedia(url: string) {
-  const result = { caption: "", mediaUrl: "", thumbnail: "" };
+  const result = { caption: "", mediaUrl: "", fallbackAudioUrl: "", thumbnail: "" };
 
-  // Resolve direct video/audio URL via public no-watermark resolver (free, no key)
   try {
     const res = await fetch(
       `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`,
-      { signal: AbortSignal.timeout(10000) }
+      {
+        headers: { "User-Agent": "KomboApp/1.0" },
+        signal: AbortSignal.timeout(14000),
+      }
     );
     if (res.ok) {
       const json = (await res.json()) as {
@@ -162,6 +224,7 @@ async function fetchTikTokMedia(url: string) {
         data?: {
           title?: string;
           play?: string;
+          hdplay?: string;
           wmplay?: string;
           music?: string;
           cover?: string;
@@ -170,9 +233,12 @@ async function fetchTikTokMedia(url: string) {
       };
       if (json.code === 0 && json.data) {
         result.caption = json.data.title?.trim() || "";
-        // Prefer full video audio (`play`), fallback to watermarked/music track
-        result.mediaUrl = json.data.play || json.data.wmplay || json.data.music || "";
-        result.thumbnail = json.data.cover || json.data.origin_cover || "";
+        // Prefer standard `play` MP4 (faster to download/decode than huge `hdplay`), keep `music` MP3 as decode fallback
+        result.mediaUrl = normalizeTikWmUrl(
+          json.data.play || json.data.wmplay || json.data.hdplay || json.data.music
+        );
+        result.fallbackAudioUrl = normalizeTikWmUrl(json.data.music);
+        result.thumbnail = normalizeTikWmUrl(json.data.cover || json.data.origin_cover);
       }
     }
   } catch {
@@ -183,7 +249,10 @@ async function fetchTikTokMedia(url: string) {
     try {
       const oembed = await fetch(
         `https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`,
-        { signal: AbortSignal.timeout(7000) }
+        {
+          headers: { "User-Agent": "KomboApp/1.0" },
+          signal: AbortSignal.timeout(8000),
+        }
       );
       if (oembed.ok) {
         const data = (await oembed.json()) as {
@@ -210,10 +279,11 @@ async function fetchXMedia(tweetUrl: string) {
     const userMatch = tweetUrl.match(/(?:x\.com|twitter\.com)\/([^/?#]+)\/status/i);
     const user = userMatch?.[1] || "i";
 
-    // Strategy 1: FxTwitter API (free JSON metadata + direct MP4 URL)
+    // Strategy 1: FxTwitter API (requires non-default User-Agent)
     try {
       const fx = await fetch(`https://api.fxtwitter.com/${user}/status/${tweetId}`, {
-        signal: AbortSignal.timeout(9000),
+        headers: { "User-Agent": "KomboApp/1.0" },
+        signal: AbortSignal.timeout(12000),
       });
       if (fx.ok) {
         const json = (await fx.json()) as {
@@ -239,7 +309,8 @@ async function fetchXMedia(tweetUrl: string) {
     if (!result.mediaUrl) {
       try {
         const vx = await fetch(`https://api.vxtwitter.com/${user}/status/${tweetId}`, {
-          signal: AbortSignal.timeout(8000),
+          headers: { "User-Agent": "KomboApp/1.0" },
+          signal: AbortSignal.timeout(10000),
         });
         if (vx.ok) {
           const json = (await vx.json()) as {
@@ -261,7 +332,7 @@ async function fetchXMedia(tweetUrl: string) {
     try {
       const oembed = await fetch(
         `https://publish.twitter.com/oembed?url=${encodeURIComponent(tweetUrl)}`,
-        { signal: AbortSignal.timeout(7000) }
+        { signal: AbortSignal.timeout(8000) }
       );
       if (oembed.ok) {
         const data = (await oembed.json()) as { html?: string };
@@ -282,12 +353,12 @@ async function fetchFacebookMedia(fbUrl: string) {
     const res = await fetch(fbUrl, {
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml",
         "Accept-Language": "en-US,en;q=0.9",
       },
       redirect: "follow",
-      signal: AbortSignal.timeout(9000),
+      signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) return result;
     const html = await res.text();
@@ -297,7 +368,7 @@ async function fetchFacebookMedia(fbUrl: string) {
     const hd = html.match(/"browser_native_hd_url":"([^"]+)"/);
     const sd = html.match(/"browser_native_sd_url":"([^"]+)"/);
     const playable = html.match(/"playable_url":"([^"]+)"/);
-    const rawMedia = hd?.[1] || sd?.[1] || playable?.[1];
+    const rawMedia = sd?.[1] || hd?.[1] || playable?.[1];
     if (rawMedia) result.mediaUrl = decodeFbUrl(rawMedia);
 
     const ogDesc = html.match(/<meta\s+property="og:description"\s+content="([^"]+)"/i);
@@ -319,9 +390,10 @@ async function runOptionalServerWhisper(mediaUrl: string): Promise<string> {
     const mediaRes = await fetch(mediaUrl, {
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36",
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+        Referer: mediaUrl.includes("tiktok") ? "https://www.tiktok.com/" : "https://x.com/",
       },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(18000),
     });
     if (!mediaRes.ok) return "";
     const bytes = await mediaRes.arrayBuffer();
@@ -339,7 +411,7 @@ async function runOptionalServerWhisper(mediaUrl: string): Promise<string> {
           method: "POST",
           headers: { Authorization: `Bearer ${groqKey}` },
           body: form,
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(28000),
         }
       );
       if (groqRes.ok) {
@@ -358,7 +430,7 @@ async function runOptionalServerWhisper(mediaUrl: string): Promise<string> {
             "Content-Type": "audio/mpeg",
           },
           body: bytes,
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(28000),
         }
       );
       if (hfRes.ok) {
@@ -397,11 +469,12 @@ export async function POST(request: Request) {
   let spokenTranscript = "";
   let postCaption = "";
   let directMediaUrl = "";
+  let fallbackAudioUrl = "";
   let suggestedThumbnail = "";
   let usedServerWhisper = false;
   let sourceLabel = "";
 
-  // 1. Try YouTube full spoken captions first if linked
+  // 1. YouTube full spoken captions (ANDROID_VR + HTML json3/XML fallback)
   if (body.youtubeUrl) {
     const yt = parseYouTubeUrl(body.youtubeUrl);
     if (yt) {
@@ -414,7 +487,7 @@ export async function POST(request: Request) {
     }
   }
 
-  // 2. Resolve TikTok video/audio stream + caption
+  // 2. TikTok video/audio stream + caption
   if (body.tiktokUrl) {
     const tt = parseTikTokUrl(body.tiktokUrl);
     if (tt) {
@@ -423,12 +496,13 @@ export async function POST(request: Request) {
       if (fetched.thumbnail && !suggestedThumbnail) suggestedThumbnail = fetched.thumbnail;
       if (fetched.mediaUrl && !directMediaUrl) {
         directMediaUrl = fetched.mediaUrl;
+        fallbackAudioUrl = fetched.fallbackAudioUrl;
         if (!sourceLabel) sourceLabel = "TikTok video audio";
       }
     }
   }
 
-  // 3. Resolve X video/audio stream + tweet text
+  // 3. X video/audio stream + tweet text
   if (body.xInput) {
     const x = parseXEmbedOrUrl(body.xInput);
     if (x) {
@@ -444,7 +518,7 @@ export async function POST(request: Request) {
     }
   }
 
-  // 4. Resolve Facebook video stream if public
+  // 4. Facebook video stream if public
   if (body.facebookUrl) {
     const fb = parseFacebookUrl(body.facebookUrl);
     if (fb) {
@@ -460,7 +534,7 @@ export async function POST(request: Request) {
     }
   }
 
-  // 5. If no YouTube spoken captions yet but we found a direct MP4/MP3 stream, try fast server Whisper if configured
+  // 5. Try server Whisper if configured & direct stream available
   if (!spokenTranscript && directMediaUrl) {
     const whisperText = await runOptionalServerWhisper(directMediaUrl);
     if (whisperText) {
@@ -472,20 +546,24 @@ export async function POST(request: Request) {
   const proxyMediaUrl = directMediaUrl
     ? `/api/media-proxy?url=${encodeURIComponent(directMediaUrl)}`
     : "";
+  const fallbackProxyMediaUrl =
+    fallbackAudioUrl && fallbackAudioUrl !== directMediaUrl
+      ? `/api/media-proxy?url=${encodeURIComponent(fallbackAudioUrl)}`
+      : "";
 
   let note = "";
   if (spokenTranscript) {
     note = usedServerWhisper
       ? `Transcribed everything spoken in the ${sourceLabel || "video"} using Whisper.`
-      : `Extracted full spoken transcript from ${sourceLabel || "video captions"}.`;
+      : `Extracted full word-for-word transcript from ${sourceLabel || "video captions"}.`;
   } else if (proxyMediaUrl) {
-    note = `Resolved ${sourceLabel || "video"} stream — running free in-browser Whisper AI to transcribe every word Kombo said...`;
+    note = `Resolved ${sourceLabel || "video"} stream — running free in-browser Whisper AI to transcribe every spoken word...`;
   } else if (postCaption) {
     note =
-      "Loaded the post caption, but the direct video stream is locked by that platform. Upload the clip or use Mic Dictate to transcribe Kombo's full speech.";
+      "Loaded the post caption, but the raw video audio stream is locked by that platform. Upload the video file with 'Upload Video/Audio' or use Live Mic Dictate.";
   } else {
     note =
-      "Could not pull a direct video stream from that URL (some X/Facebook/Instagram clips are login-gated). Download the clip and use 'Upload Video/Audio (Free Whisper AI)' or 'Live Mic Dictate'.";
+      "Could not pull the raw video stream from that URL (YouTube may have captions disabled or X/Facebook is gated). Upload the clip via 'Upload Video/Audio' or use 'Live Mic Dictate'.";
   }
 
   return NextResponse.json({
@@ -494,6 +572,7 @@ export async function POST(request: Request) {
     postCaption,
     directMediaUrl,
     proxyMediaUrl,
+    fallbackProxyMediaUrl,
     suggestedThumbnail,
     usedServerWhisper,
     note,

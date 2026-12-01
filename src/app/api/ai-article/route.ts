@@ -16,171 +16,80 @@ function splitSentences(text: string): string[] {
     .filter((s) => s.length > 6);
 }
 
-function normalizeFirstPersonOpener(sentence: string): string {
-  const trimmed = sentence.trim();
-  if (!trimmed) return "";
-  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-}
-
-function buildKomboPovArticle(params: {
-  transcript: string;
-  headline: string;
-  club: string;
-  competition: string;
-  targetMinutes: number;
-}): string {
-  const { transcript, headline, club, competition, targetMinutes } = params;
-  const targetWords = targetMinutes * 210; // ~210 wpm reading speed -> 1260–3150 words
-  const sentences = splitSentences(transcript);
-  const side = club.trim() || "my club";
-  const comp = competition.trim() || "this season";
-  const titleHint = headline.trim() || `what really decided it for ${side}`;
-
-  const introHooks = [
-    `I have watched a lot of ${comp} football over the years, and even before the final whistle went on ${side}, I knew this was one of those nights I would have to sit down and talk through properly with you.`,
-    `People catch a three-second clip on their timeline and think they know the whole story, but when I look closely at what happened in ${titleHint}, the truth is in the details nobody talks about at first glance.`,
-    sentences[0]
-      ? `Let me start right where my head was after the whistle: ${sentences[0]}`
-      : `If I am being completely honest with you, watching ${side} play out that game had every emotion running through me from the opening ten minutes to stoppage time.`,
-  ];
-
-  const sections: Array<{ heading: string; paragraphs: string[] }> = [
-    {
-      heading: "Where my head is right after watching it back",
-      paragraphs: [introHooks.join(" ")],
-    },
-    {
-      heading: "What actually unfolded on the pitch",
-      paragraphs: [],
-    },
-    {
-      heading: "The tactical shift that turned the game",
-      paragraphs: [],
-    },
-    {
-      heading: `What this means for ${side} moving forward`,
-      paragraphs: [],
-    },
-  ];
-
-  // Partition Kombo's real spoken sentences evenly across sections 2, 3, and 4
-  const usable = sentences.length > 1 ? sentences.slice(1) : sentences;
-  const chunkSize = Math.max(2, Math.ceil(usable.length / 3));
-
-  const transitions = [
-    `When I break that moment down again, it gets even clearer:`,
-    `That was the exact point where I leaned forward watching it:`,
-    `And here is the part I do not think enough people gave credit for:`,
-    `You could see the rhythm change in real time when that happened:`,
-    `Honestly, I felt that in my chest watching it live because`,
-  ];
-
-  const komboReflections = [
-    `That is why I keep saying football matches are won in the quiet ten-second decisions between phases, not just on the highlight reel. When ${side} stay disciplined in their spacing and trust the extra pass instead of forcing the hero ball, everything opens up naturally.`,
-    `For me, attitude without structure burns out by minute sixty, and structure without bravery leaves you playing safe till you concede. What I loved — and what frustrated me at times — is how thin that line looked in ${comp}.`,
-    `Whenever supporters ask me why I make such a big deal about body shape, press triggers, and midfield rest defense, this exact sequence is why. You feel the consequence two passes later, and by then it is too late to blame the referee or luck.`,
-    `Looking ahead for ${side}, I do not want overreaction either way. Take the honest lesson from tonight, clean up the careless transitions, back the players who showed real courage for the badge, and keep our standards high every single matchday.`,
-  ];
-
-  [0, 1, 2].forEach((bucketIdx) => {
-    const start = bucketIdx * chunkSize;
-    const group = usable.slice(start, start + chunkSize);
-    const section = sections[bucketIdx + 1];
-
-    if (group.length > 0) {
-      for (let i = 0; i < group.length; i += 2) {
-        const pair = group.slice(i, i + 2).map(normalizeFirstPersonOpener).join(" ");
-        const lead = transitions[(bucketIdx + i) % transitions.length];
-        section.paragraphs.push(i === 0 ? pair : `${lead} ${pair}`);
-      }
-    }
-    section.paragraphs.push(komboReflections[bucketIdx % komboReflections.length]);
-  });
-
-  // Pad cleanly toward target 6–15 min word count while preserving Kombo's warm 1st-person POV
-  const deepenBeats = [
-    {
-      heading: "What fans in the comments missed",
-      body: `A lot of the noise online right after full-time usually reduces ninety intense minutes down to one scapegoat. I have been there too when emotions are high, trust me. But when I step back and watch ${side} with a cooler head, the real story is collective accountability — how the full-backs stepped up, how the midfield screened the half-spaces, and how we handled momentum swings when the crowd got loud.`,
-    },
-    {
-      heading: "My honest standards for the next run of games",
-      body: `If ${side} want to turn nights like this into consistent silverware energy in ${comp}, there are two non-negotiables in my book: composure in the final third when the game gets frantic, and ruthless concentration in the five minutes right after we score or concede. We have the quality in this squad; now it is about stacking smart performances back to back.`,
-    },
-    {
-      heading: "Before I sign off with you",
-      body: `That is genuinely how I saw it from my seat — raw emotion first, honest perspective second. Drop where you agreed or disagreed with my take, stay locked in with me for the next matchday reaction, and let us keep the football conversation real and respectful.`,
-    },
-  ];
-
-  const countWords = () =>
-    sections
-      .flatMap((s) => [s.heading, ...s.paragraphs])
-      .join(" ")
-      .trim()
-      .split(/\s+/).length;
-
-  let deepIdx = 0;
-  while (countWords() < targetWords && deepIdx < deepenBeats.length) {
-    sections.push({
-      heading: deepenBeats[deepIdx].heading,
-      paragraphs: [deepenBeats[deepIdx].body],
-    });
-    deepIdx += 1;
-  }
-
-  // If still short for a 12-15 min request, weave extra personal tactical reflections grounded in transcript quotes
-  let loopGuard = 0;
-  while (countWords() < targetWords && loopGuard < 8) {
-    const sampleQuote =
-      usable[loopGuard % Math.max(1, usable.length)] ||
-      `Every single minute around ${titleHint} carried real weight for ${side}.`;
-    const targetSec = sections[(loopGuard % (sections.length - 1)) + 1];
-    targetSec.paragraphs.push(
-      `Thinking back specifically to what I said earlier — "${sampleQuote.replace(/"/g, "'")}" — that still stands out to me on second watch. The details around ball recovery, decision speed under pressure, and keeping heads calm in ${comp} are what separate a good team from a serious contender.`
-    );
-    loopGuard += 1;
-  }
-
-  return sections
-    .map((sec) => `## ${sec.heading}\n\n${sec.paragraphs.join("\n\n")}`)
-    .join("\n\n");
-}
-
-function normalizeModelOutput(text: string): string {
+function cleanMarkdownText(text: string): string {
   return text
     .trim()
     .replace(/\r\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n");
+    .replace(/^```(?:markdown|md)?\n?/i, "")
+    .replace(/\n?```$/i, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
-async function generateWithFreeLlm(params: {
+function deriveHeadlineFromInputs(params: {
+  explicitHeadline: string;
   transcript: string;
-  headline: string;
   club: string;
-  competition: string;
-  targetMinutes: number;
-}): Promise<{ article: string; provider: string } | null> {
-  const targetWords = params.targetMinutes * 210;
-  const systemPrompt = `You are KOMBO (The Ultimate Kombo), a sharp, warm, articulate, passionate football creator writing YOUR OWN long-form editorial directly in FIRST-PERSON POV ("I", "my", "we", "me") based on the exact spoken transcript from your video.
+}): string {
+  if (params.explicitHeadline.trim()) return params.explicitHeadline.trim();
+  const sentences = splitSentences(params.transcript);
+  if (sentences[0]) {
+    const cleaned = sentences[0].replace(/["']/g, "").slice(0, 74).trim();
+    return cleaned.endsWith(".") ? cleaned.slice(0, -1) : cleaned;
+  }
+  return params.club
+    ? `What I honestly saw from ${params.club} when the pressure hit`
+    : "My honest full-time breakdown";
+}
 
-STRICT VOICE RULES:
-- Write 100% in Kombo's first-person POV ("I watched...", "For me...", "Here's what I saw..."). NEVER refer to "Kombo" in the third person ("Kombo says...", "Kombo thinks...").
-- Keep the tone sweet, genuine, intelligent, conversational, and reasonable — zero robotic filler, zero stiff academic cliches, and zero made-up scores/scorers/facts that contradict or go beyond the transcript and headline context.
-- Preserve and weave in the real points, lyrics/phrases, player observations, and emotions Kombo actually spoke in the transcript, expanding his raw spoken thoughts into clean, deeply readable storytelling.
-- Target a ${params.targetMinutes}-minute read (~${targetWords} words; minimum 1,250 words for 6 mins, up to ~3,100 words for 15 mins).
-- Format cleanly with 5 to 8 engaging ## Markdown headings and rich, flowing paragraphs.`;
+function deriveSummaryFromBody(bodyText: string): string {
+  const paragraphs = bodyText
+    .split(/\n\n+/)
+    .map((p) => p.trim())
+    .filter((p) => p && !p.startsWith("#"));
+  const first = paragraphs[0] || "";
+  if (!first) return "";
+  if (first.length <= 210) return first;
+  return `${first.slice(0, 207).trimEnd()}...`;
+}
 
-  const userPrompt = `Write this ${params.targetMinutes}-minute read article in MY (Kombo's) first-person voice (~${targetWords} words):
-Headline topic: ${params.headline || "Matchday Reaction"}
-Club / Team focus: ${params.club || "Football"}
-Competition: ${params.competition || "Matchday"}
+function parseFormattedArticleResponse(raw: string): {
+  headline: string;
+  summary: string;
+  bodyText: string;
+} {
+  const cleaned = cleanMarkdownText(raw);
+  let headline = "";
+  let summary = "";
+  let body = cleaned;
 
-MY SPOKEN VIDEO TRANSCRIPT (ground everything in what I actually said here):
-"""
-${params.transcript.slice(0, 14000)}
-"""`;
+  const splitIdx = cleaned.indexOf("\n---\n");
+  const headerBlock = splitIdx !== -1 ? cleaned.slice(0, splitIdx) : cleaned.slice(0, 500);
 
+  const hMatch = headerBlock.match(/^HEADLINE:\s*(.+)$/im);
+  const sMatch = headerBlock.match(/^SUMMARY:\s*([\s\S]+?)(?=\n(?:---|##)|$)/im);
+
+  if (hMatch?.[1]) headline = hMatch[1].trim();
+  if (sMatch?.[1]) summary = sMatch[1].replace(/\n+/g, " ").trim();
+
+  if (splitIdx !== -1) {
+    body = cleaned.slice(splitIdx + 5).trim();
+  } else if (hMatch || sMatch) {
+    body = cleaned
+      .replace(/^HEADLINE:\s*.+$/im, "")
+      .replace(/^SUMMARY:\s*[\s\S]+?(?=\n##|\n\n)/im, "")
+      .replace(/^\s*---\s*/m, "")
+      .trim();
+  }
+
+  return { headline, summary, bodyText: body };
+}
+
+async function callSingleLlm(params: {
+  systemPrompt: string;
+  userPrompt: string;
+  maxTokens?: number;
+}): Promise<{ text: string; engine: string } | null> {
   const groqKey = process.env.GROQ_API_KEY;
   if (groqKey) {
     try {
@@ -192,63 +101,264 @@ ${params.transcript.slice(0, 14000)}
         },
         body: JSON.stringify({
           model: "llama-3.3-70b-versatile",
-          temperature: 0.7,
-          max_tokens: 4500,
+          temperature: 0.72,
+          max_tokens: params.maxTokens || 4200,
           messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
+            { role: "system", content: params.systemPrompt },
+            { role: "user", content: params.userPrompt },
           ],
         }),
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(35000),
       });
       if (res.ok) {
         const data = (await res.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
         };
         const content = data.choices?.[0]?.message?.content;
-        if (content && content.split(/\s+/).length > 400) {
+        if (content && content.trim().split(/\s+/).length >= 160) {
+          return { text: cleanMarkdownText(content), engine: "Groq Llama 3.3 70B" };
+        }
+      }
+    } catch {
+      // Fallback smoothly to Pollinations openai-fast
+    }
+  }
+
+  // Sequential single request (avoids concurrent rate limits on free Pollinations API)
+  for (const modelName of ["openai-fast", "mistral"]) {
+    try {
+      const res = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: modelName,
+          temperature: 0.72,
+          messages: [
+            { role: "system", content: params.systemPrompt },
+            { role: "user", content: params.userPrompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(45000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const content = data.choices?.[0]?.message?.content;
+        if (content && content.trim().split(/\s+/).length >= 160) {
           return {
-            article: normalizeModelOutput(content),
-            provider: "Groq Llama 3.3 70B (Kombo POV)",
+            text: cleanMarkdownText(content),
+            engine: `Kombo AI (${modelName})`,
           };
         }
       }
     } catch {
-      // Fallback cleanly to Pollinations / Structured Kombo POV writer
+      // Try backup model
     }
-  }
-
-  // Free unauthenticated Pollinations OpenAI-compatible text endpoint (no key required)
-  try {
-    const res = await fetch("https://text.pollinations.ai/openai", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "openai",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(28000),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const content = data.choices?.[0]?.message?.content;
-      if (content && content.split(/\s+/).length > 450) {
-        return {
-          article: normalizeModelOutput(content),
-          provider: "Free AI Writer (Kombo POV)",
-        };
-      }
-    }
-  } catch {
-    // Fallback to deterministic Kombo POV structurer below
   }
 
   return null;
+}
+
+async function generateProfessionalKomboArticle(params: {
+  transcript: string;
+  title: string;
+  club: string;
+  matchLabel: string;
+  targetMinutes: number;
+}): Promise<{ headline: string; summary: string; bodyText: string; engineUsed: string } | null> {
+  const { transcript, title, club, matchLabel, targetMinutes } = params;
+  const totalTargetWords = targetMinutes * 210; // 6 min = ~1260w, 15 min = ~3150w
+  const sectionTarget = targetMinutes >= 11 ? 7 : 6;
+
+  const systemPrompt = `You are KOMBO (The Ultimate Kombo), an insightful, articulate, emotionally honest football creator and journalist writing YOUR OWN long-form editorial directly in FIRST-PERSON POV ("I", "my", "we", "me").
+
+STRICT PROFESSIONAL QUALITY & VOICE RULES:
+- Write 100% in Kombo's first-person voice ("I watched...", "For me...", "Here is what I saw..."). NEVER refer to "Kombo" in third person ("Kombo says...").
+- Sound sweet, thoughtful, sharp, conversational, and reasonable — like premier football journalism mixed with an honest late-night supporter breakdown.
+- Ground every point, quote, and tactical observation directly in my spoken transcript and topic below. Never invent fake scores, goalscorers, or incidents not present in the context.
+- Avoid bullet-point lists or robotic cliches ("In conclusion", "It is worth noting", "rollercoaster of emotions"). Write rich, natural paragraphs under engaging ## Markdown section headings.
+- Follow this EXACT output format with no extra preamble:
+HEADLINE: <punchy editorial headline, max 11 words>
+SUMMARY: <2 crisp first-person sentences summarizing the take, max 36 words>
+---
+## <First Section Heading>
+...`;
+
+  const commonContext = `Topic / Video Title: ${title || "Matchday Reaction"}
+Match / Competition Tag: ${matchLabel || "Matchday"}
+Club / Folder Focus: ${club || "Football"}
+
+MY SPOKEN VIDEO TRANSCRIPT (everything I actually said):
+"""
+${transcript.slice(0, 14000) || `Video focus: ${title} (${matchLabel}, ${club})`}
+"""`;
+
+  const initialWordsGoal = Math.min(totalTargetWords, 1750);
+  const firstCall = await callSingleLlm({
+    systemPrompt,
+    maxTokens: 4200,
+    userPrompt: `${commonContext}
+
+Write a complete, deeply readable ~${initialWordsGoal}-word editorial (at least ${sectionTarget} distinct ## sections) expanding every meaningful point I made in my spoken transcript above. Open with HEADLINE: and SUMMARY: followed by --- and the full article.`,
+  });
+
+  if (!firstCall) return null;
+
+  const parsed = parseFormattedArticleResponse(firstCall.text);
+  let bodyText = parsed.bodyText;
+  let currentWords = bodyText.split(/\s+/).filter(Boolean).length;
+
+  // If the creator requested an extra-deep 10-15 min read and we need another ~800-1200 words, run one clean sequential continuation
+  if (targetMinutes >= 10 && currentWords < totalTargetWords * 0.8) {
+    const remainingWords = Math.min(1300, totalTargetWords - currentWords);
+    const continuation = await callSingleLlm({
+      systemPrompt:
+        "You are KOMBO continuing your own first-person football editorial ('I', 'my', 'we'). Output ONLY 2-3 new ## Markdown headings and rich paragraphs (~" +
+        remainingWords +
+        " words) with zero preamble, zero repetition of earlier sections, and a warm closing sign-off at the very end.",
+      maxTokens: 2800,
+      userPrompt: `${commonContext}
+
+ALREADY WRITTEN ARTICLE ENDING (pick up seamlessly from here without repeating these points):
+"""
+${bodyText.slice(-1400)}
+"""
+
+Write ~${remainingWords} additional first-person words (2–3 fresh ## sections covering what fans overlooked, dressing-room accountability ahead of the next fixture, and your warm closing sign-off).`,
+    });
+
+    if (continuation?.text) {
+      bodyText = `${bodyText}\n\n${cleanMarkdownText(continuation.text)}`;
+      currentWords = bodyText.split(/\s+/).filter(Boolean).length;
+    }
+  }
+
+  return {
+    headline: deriveHeadlineFromInputs({
+      explicitHeadline: parsed.headline || title,
+      transcript,
+      club,
+    }),
+    summary: parsed.summary || deriveSummaryFromBody(bodyText),
+    bodyText,
+    engineUsed: firstCall.engine,
+  };
+}
+
+function buildStructuredPovFallback(params: {
+  transcript: string;
+  title: string;
+  club: string;
+  matchLabel: string;
+  targetMinutes: number;
+}) {
+  const { transcript, title, club, matchLabel, targetMinutes } = params;
+  const targetWords = targetMinutes * 210;
+  const sentences = splitSentences(transcript);
+  const side = club.trim() || "my club";
+  const comp = matchLabel.trim() || "this season";
+  const headline = deriveHeadlineFromInputs({
+    explicitHeadline: title,
+    transcript,
+    club: side,
+  });
+
+  const sections: Array<{ heading: string; paragraphs: string[] }> = [
+    {
+      heading: "Where my head is right after watching it back",
+      paragraphs: [
+        `I have watched enough ${comp} nights to know straight away when a game deserves more than a rushed thirty-second hot take. Sitting down to break down ${headline}, there is so much nuance between what popped up on social feeds and what I actually saw unfold minute by minute with ${side}.`,
+        sentences[0]
+          ? `What stood out to me first — and what kept running through my head right after full-time — is simple: ${sentences[0]}`
+          : `When I rewind the tape for ${side}, the story is not just one isolated flashpoint; it is the rhythm, patience, and nerve under pressure.`,
+      ],
+    },
+    {
+      heading: "Breaking down what actually happened",
+      paragraphs: [],
+    },
+    {
+      heading: "The subtle details that decided it",
+      paragraphs: [],
+    },
+    {
+      heading: `What I want to see from ${side} next`,
+      paragraphs: [],
+    },
+  ];
+
+  const rest = sentences.length > 1 ? sentences.slice(1) : sentences;
+  const chunkSize = Math.max(2, Math.ceil(rest.length / 3));
+  const connectors = [
+    "When I pause that sequence again, it makes even more sense:",
+    "And honestly, this is where the real shift happened for me:",
+    "Listening back to my own thoughts right after the whistle, that point still hits:",
+  ];
+
+  [0, 1, 2].forEach((idx) => {
+    const slice = rest.slice(idx * chunkSize, (idx + 1) * chunkSize);
+    for (let i = 0; i < slice.length; i += 2) {
+      const pair = slice.slice(i, i + 2).join(" ");
+      sections[idx + 1].paragraphs.push(
+        i === 0 ? pair : `${connectors[(idx + i) % connectors.length]} ${pair}`
+      );
+    }
+    if (sections[idx + 1].paragraphs.length === 0) {
+      sections[idx + 1].paragraphs.push(
+        `In games like this across ${comp}, the margin between taking control and inviting chaos comes down to decision speed in midfield and keeping calm heads when legs get heavy.`
+      );
+    }
+  });
+
+  const closers = [
+    {
+      heading: "Why supporters should stay balanced",
+      body: `Football online moves at a hundred miles an hour, and I get the emotion because I live every kick right alongside you. Still, step back and judge ${side} on repeatability: how consistently we progress the ball cleanly under a press, how smartly we manage momentum right after big moments, and how bravely our key leaders ask for the ball when things get tight.`,
+    },
+    {
+      heading: "Final word before the next matchday",
+      body: `That is how I saw it honestly, without agenda or exaggeration. Drop your own perspective below on where you agreed with me or saw something different on your rewatch — let us keep building real, thoughtful football talk together.`,
+    },
+  ];
+
+  let cIdx = 0;
+  const wordCountNow = () =>
+    sections
+      .flatMap((s) => [s.heading, ...s.paragraphs])
+      .join(" ")
+      .trim()
+      .split(/\s+/).length;
+
+  while (wordCountNow() < targetWords && cIdx < closers.length) {
+    sections.push({
+      heading: closers[cIdx].heading,
+      paragraphs: [closers[cIdx].body],
+    });
+    cIdx += 1;
+  }
+
+  let guard = 0;
+  while (wordCountNow() < targetWords && guard < 8) {
+    const line =
+      rest[guard % Math.max(1, rest.length)] ||
+      `Every detail around ${headline} tells us something important about where ${side} stand right now.`;
+    sections[1 + (guard % (sections.length - 1))].paragraphs.push(
+      `Coming back to what stood out in the clip — "${line.replace(/"/g, "'")}" — those moments separate teams that merely look bright in flashes from teams built to win consistently over a demanding campaign.`
+    );
+    guard += 1;
+  }
+
+  const bodyText = sections
+    .map((s) => `## ${s.heading}\n\n${s.paragraphs.join("\n\n")}`)
+    .join("\n\n");
+
+  return {
+    headline,
+    summary: deriveSummaryFromBody(bodyText),
+    bodyText,
+    engineUsed: "Kombo Transcript Editorial Structurer (Offline Fallback)",
+  };
 }
 
 export async function POST(request: Request) {
@@ -263,9 +373,12 @@ export async function POST(request: Request) {
 
   let body: {
     transcript?: string;
+    title?: string;
     headline?: string;
+    matchLabel?: string;
     club?: string;
     competition?: string;
+    folders?: string[];
     targetMinutes?: number;
   };
   try {
@@ -275,46 +388,50 @@ export async function POST(request: Request) {
   }
 
   const transcript = (body.transcript || "").trim();
-  if (transcript.length < 20) {
+  const title = (body.headline || body.title || "").trim();
+  const club =
+    (body.club || (Array.isArray(body.folders) ? body.folders.join(" • ") : "") || "").trim();
+  const matchLabel = (body.matchLabel || body.competition || "").trim();
+
+  if (transcript.length < 15 && title.length < 4) {
     return NextResponse.json(
       {
         error:
-          "Please transcribe the video audio or paste what Kombo said in the video first (at least a few sentences).",
+          "Please transcribe Kombo's video speech or add a video headline first before generating the article.",
       },
       { status: 400 }
     );
   }
 
   const targetMinutes = clampMinutes(body.targetMinutes);
-  const headline = (body.headline || "").trim();
-  const club = (body.club || "").trim();
-  const competition = (body.competition || "").trim();
 
-  const llmResult = await generateWithFreeLlm({
-    transcript,
-    headline,
-    club,
-    competition,
-    targetMinutes,
-  });
-
-  const article =
-    llmResult?.article ||
-    buildKomboPovArticle({
+  const aiResult =
+    (await generateProfessionalKomboArticle({
       transcript,
-      headline,
+      title,
       club,
-      competition,
+      matchLabel,
+      targetMinutes,
+    })) ||
+    buildStructuredPovFallback({
+      transcript,
+      title,
+      club,
+      matchLabel,
       targetMinutes,
     });
 
-  const wordCount = article.trim().split(/\s+/).filter(Boolean).length;
+  const wordCount = aiResult.bodyText.trim().split(/\s+/).filter(Boolean).length;
   const readMinutes = Math.max(6, Math.min(15, Math.ceil(wordCount / 210)));
 
   return NextResponse.json({
-    article,
+    headline: aiResult.headline,
+    summary: aiResult.summary,
+    bodyText: aiResult.bodyText,
+    article: aiResult.bodyText,
     wordCount,
     readMinutes,
-    provider: llmResult?.provider || "Kombo POV Transcript Structurer",
+    engineUsed: aiResult.engineUsed,
+    provider: aiResult.engineUsed,
   });
 }

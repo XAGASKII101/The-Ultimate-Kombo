@@ -362,6 +362,7 @@ export function AdminStudioClient({
         transcript?: string;
         postCaption?: string;
         proxyMediaUrl?: string;
+        fallbackProxyMediaUrl?: string;
         suggestedThumbnail?: string;
         note?: string;
       };
@@ -384,21 +385,42 @@ export function AdminStudioClient({
       }
 
       if (data.proxyMediaUrl) {
+        const tryTranscribeProxyUrl = async (proxyUrl: string) => {
+          const mediaRes = await authFetch(proxyUrl, { method: "GET" });
+          if (!mediaRes.ok) {
+            const mediaErr = (await mediaRes.json().catch(() => ({}))) as {
+              error?: string;
+            };
+            throw new Error(
+              mediaErr.error || "Could not stream video audio through proxy."
+            );
+          }
+          const mediaBlob = await mediaRes.blob();
+          return await transcribeMediaBlobInBrowser(mediaBlob, (status) =>
+            setTranscribeStatus(status)
+          );
+        };
+
         setTranscribeStatus(
-          data.note || "Downloading video audio for free in-browser Whisper speech AI..."
+          data.note ||
+            "Downloading video audio for free in-browser Whisper speech AI..."
         );
-        const mediaRes = await authFetch(data.proxyMediaUrl, { method: "GET" });
-        if (!mediaRes.ok) {
-          const mediaErr = (await mediaRes.json().catch(() => ({}))) as {
-            error?: string;
-          };
-          throw new Error(mediaErr.error || "Could not stream video audio through proxy.");
+        let whisperTranscript = "";
+        try {
+          whisperTranscript = await tryTranscribeProxyUrl(data.proxyMediaUrl);
+        } catch (primaryErr) {
+          if (data.fallbackProxyMediaUrl) {
+            setTranscribeStatus(
+              "Primary video audio track couldn't decode; retrying lightweight audio stream..."
+            );
+            whisperTranscript = await tryTranscribeProxyUrl(
+              data.fallbackProxyMediaUrl
+            );
+          } else {
+            throw primaryErr;
+          }
         }
-        const mediaBlob = await mediaRes.blob();
-        const whisperTranscript = await transcribeMediaBlobInBrowser(
-          mediaBlob,
-          (status) => setTranscribeStatus(status)
-        );
+
         setRawTranscript((prev) =>
           prev.trim() ? `${prev.trim()}\n\n${whisperTranscript}` : whisperTranscript
         );
@@ -565,14 +587,25 @@ export function AdminStudioClient({
           targetMinutes: aiMinutes,
         }),
       });
-      const data = await res.json();
+      const data = (await res.json()) as {
+        error?: string;
+        headline?: string;
+        summary?: string;
+        bodyText?: string;
+        article?: string;
+        readMinutes?: number;
+        wordCount?: number;
+        engineUsed?: string;
+        provider?: string;
+      };
       if (!res.ok) throw new Error(data.error || "Failed to generate AI article");
       if (data.headline) setHeadline(data.headline);
       if (data.summary) setSummary(data.summary);
-      if (data.bodyText) setArticleBody(data.bodyText);
+      const generatedBody = data.bodyText || data.article;
+      if (generatedBody) setArticleBody(generatedBody);
       setToast({
         type: "ok",
-        text: `${data.readMinutes}-min long-form article generated (${data.wordCount} words) via ${data.engineUsed}. Review & publish!`,
+        text: `${data.readMinutes || aiMinutes}-min Kombo POV article generated (${data.wordCount || 0} words) via ${data.engineUsed || data.provider || "Kombo AI"}. Review & publish!`,
       });
     } catch (err) {
       setToast({

@@ -2,14 +2,19 @@ import { NextResponse } from "next/server";
 import { extractBearerToken, verifyFirebaseIdToken } from "@/lib/firestore-rest";
 
 const ALLOWED_HOST_SUFFIXES = [
+  "tiktok.com",
   "tiktokcdn.com",
   "tiktokcdn-us.com",
   "tiktokcdn-eu.com",
   "tiktokv.com",
+  "ttcdn-us.com",
   "tikwm.com",
   "musical.ly",
+  "muscdn.com",
   "byteoversea.com",
   "ibytedtos.com",
+  "bytecdn.cn",
+  "akamaized.net",
   "twimg.com",
   "video.twimg.com",
   "fbcdn.net",
@@ -32,6 +37,24 @@ function isAllowedMediaUrl(rawUrl: string): URL | null {
   } catch {
     return null;
   }
+}
+
+function getRefererForHost(hostname: string, origin: string): string {
+  const h = hostname.toLowerCase();
+  if (
+    h.includes("tiktok") ||
+    h.includes("tikwm") ||
+    h.includes("ttcdn") ||
+    h.includes("muscdn") ||
+    h.includes("byte") ||
+    h.includes("musical.ly")
+  ) {
+    return "https://www.tiktok.com/";
+  }
+  if (h.includes("twimg")) return "https://x.com/";
+  if (h.includes("fbcdn") || h.includes("fbsbx")) return "https://www.facebook.com/";
+  if (h.includes("instagram")) return "https://www.instagram.com/";
+  return `${origin}/`;
 }
 
 async function handleProxy(request: Request, targetRaw: string | null) {
@@ -60,11 +83,12 @@ async function handleProxy(request: Request, targetRaw: string | null) {
     const res = await fetch(targetUrl.toString(), {
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-        Referer: `${targetUrl.origin}/`,
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        Referer: getRefererForHost(targetUrl.hostname, targetUrl.origin),
+        Accept: "*/*",
       },
       redirect: "follow",
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(25000),
     });
 
     if (!res.ok) {
@@ -90,7 +114,7 @@ async function handleProxy(request: Request, targetRaw: string | null) {
       );
     }
 
-    const contentType = res.headers.get("content-type") || "audio/mpeg";
+    const contentType = res.headers.get("content-type") || "video/mp4";
     return new NextResponse(buffer, {
       status: 200,
       headers: {
