@@ -212,3 +212,33 @@ export function extractBearerToken(request: Request): string | undefined {
   }
   return undefined;
 }
+
+/**
+ * Verifies a Firebase Auth ID token using Firebase Identity Toolkit REST API.
+ */
+export async function verifyFirebaseIdToken(
+  idToken: string
+): Promise<{ localId: string; email?: string } | null> {
+  if (!idToken) return null;
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      users?: Array<{ localId?: string; email?: string }>;
+    };
+    const user = data.users?.[0];
+    if (!user?.localId) return null;
+    return { localId: user.localId, email: user.email };
+  } catch {
+    return null;
+  }
+}
