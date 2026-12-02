@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   User,
   onAuthStateChanged,
@@ -15,11 +15,13 @@ import {
   Clock,
   Database,
   ExternalLink,
+  Eye,
   Headphones,
   Inbox,
   Layers,
   Lock,
   LogOut,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -30,12 +32,14 @@ import {
 } from "lucide-react";
 import { FOLDER_CATEGORY_LABELS, mergeAllFolders } from "@/lib/folders";
 import { firebaseAuth, googleProvider } from "@/lib/firebase";
+import { splitArticleBlocks, stripMarkdownForPlainText } from "@/lib/markdown";
 import {
   AllAccessCategory,
   FolderCategory,
   KomboStore,
   PickStatus,
   PodcastTopic,
+  ReactionItem,
   VideoPlatform,
 } from "@/lib/types";
 import {
@@ -48,6 +52,7 @@ import {
 import { ArticleAudioPlayer } from "./ArticleAudioPlayer";
 import { FolderCrest } from "./FolderCrest";
 import { StudioSkeleton } from "./PageSkeletons";
+import { RichArticleBody } from "./RichArticleBody";
 
 interface AdminStudioClientProps {
   initialStore: KomboStore;
@@ -91,6 +96,8 @@ export function AdminStudioClient({
   const [summary, setSummary] = useState("");
   const [headline, setHeadline] = useState("");
   const [articleBody, setArticleBody] = useState("");
+  const [articlePreviewMode, setArticlePreviewMode] = useState(false);
+  const articleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [selectedFolders, setSelectedFolders] = useState<string[]>([
     "fc-barcelona",
     "champions-league",
@@ -101,6 +108,7 @@ export function AdminStudioClient({
   const [newFolderCategory, setNewFolderCategory] = useState<FolderCategory>("topics");
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [heroSlot, setHeroSlot] = useState<"" | "1" | "2" | "3">("1");
+  const [editingReactionId, setEditingReactionId] = useState<string | null>(null);
   const [publishingPipeline, setPublishingPipeline] = useState(false);
 
   // --- Picks & Community State ---
@@ -176,10 +184,62 @@ export function AdminStudioClient({
   }, [allAvailableFolders, folderTab, folderFilter]);
 
   const articleMetrics = useMemo(() => {
-    const words = articleBody.trim().split(/\s+/).filter(Boolean).length;
+    const words = stripMarkdownForPlainText(articleBody)
+      .split(/\s+/)
+      .filter(Boolean).length;
     const readMin = Math.max(1, Math.round(words / 180));
     return { words, readMin };
   }, [articleBody]);
+
+  function applyArticleFormat(mode: "h2" | "h3" | "bold" | "italic" | "quote" | "list") {
+    const el = articleTextareaRef.current;
+    const start = el ? el.selectionStart : articleBody.length;
+    const end = el ? el.selectionEnd : articleBody.length;
+    const selected = articleBody.slice(start, end);
+    let inserted = "";
+    let cursorOffset = 0;
+
+    if (mode === "bold") {
+      const inner = selected || "bold text";
+      inserted = `**${inner}**`;
+      cursorOffset = start + (selected ? inserted.length : 2);
+    } else if (mode === "italic") {
+      const inner = selected || "italic emphasis";
+      inserted = `*${inner}*`;
+      cursorOffset = start + (selected ? inserted.length : 1);
+    } else {
+      const prefix =
+        mode === "h2"
+          ? "## "
+          : mode === "h3"
+          ? "### "
+          : mode === "quote"
+          ? "> "
+          : "- ";
+      const linePrefix = start > 0 && articleBody[start - 1] !== "\n" ? `\n\n${prefix}` : prefix;
+      const inner =
+        selected ||
+        (mode === "h2"
+          ? "Section Heading"
+          : mode === "h3"
+          ? "Subheading"
+          : mode === "quote"
+          ? "Highlighted quote..."
+          : "Key point");
+      inserted = `${linePrefix}${inner}`;
+      cursorOffset = start + inserted.length;
+    }
+
+    const nextText = articleBody.slice(0, start) + inserted + articleBody.slice(end);
+    setArticlePreviewMode(false);
+    setArticleBody(nextText);
+    requestAnimationFrame(() => {
+      if (articleTextareaRef.current) {
+        articleTextareaRef.current.focus();
+        articleTextareaRef.current.setSelectionRange(cursorOffset, cursorOffset);
+      }
+    });
+  }
 
   const refreshStore = useCallback(async (userOverride?: User | null) => {
     const activeUser = userOverride ?? firebaseAuth.currentUser;
@@ -320,6 +380,51 @@ export function AdminStudioClient({
     }
   }
 
+  function handleStartEditReaction(rx: ReactionItem) {
+    const pairedArticle = store.articles.find((a) => a.reactionId === rx.id);
+    const sources = rx.videoSources;
+
+    setEditingReactionId(rx.id);
+    setTiktokUrl(sources?.tiktokUrl || "");
+    setXInput(sources?.xEmbedHtml || sources?.xUrl || "");
+    setYoutubeUrl(
+      sources?.youtubeUrl ||
+        (rx.youtubeId ? `https://www.youtube.com/watch?v=${rx.youtubeId}` : "")
+    );
+    setFacebookUrl(sources?.facebookUrl || "");
+    setPrimaryPlatform(sources?.primaryPlatform || "tiktok");
+    setCustomThumbUrl(rx.thumbnailUrl || "");
+    setVideoTitle(rx.title || "");
+    setMatchLabel(rx.matchLabel || "Champions League • Full-Time");
+    setDurationLabel(rx.durationLabel || "04:00");
+    setSelectedFolders(rx.folderSlugs.length > 0 ? rx.folderSlugs : ["fc-barcelona"]);
+    setHeroSlot(rx.heroSlot ? (String(rx.heroSlot) as "1" | "2" | "3") : "");
+    setHeadline(pairedArticle?.headline || rx.title || "");
+    setSummary(pairedArticle?.excerpt || rx.summary || "");
+    setArticleBody(
+      pairedArticle ? pairedArticle.bodyParagraphs.join("\n\n") : rx.summary || ""
+    );
+    setArticlePreviewMode(false);
+    setToast(null);
+    setTab("pipeline");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function handleCancelEditReaction() {
+    setEditingReactionId(null);
+    setTiktokUrl("");
+    setXInput("");
+    setYoutubeUrl("");
+    setFacebookUrl("");
+    setCustomThumbUrl("");
+    setVideoTitle("");
+    setSummary("");
+    setHeadline("");
+    setArticleBody("");
+    setArticlePreviewMode(false);
+    setToast(null);
+  }
+
   async function handlePublishPipeline(e: React.FormEvent) {
     e.preventDefault();
     setToast(null);
@@ -344,10 +449,12 @@ export function AdminStudioClient({
       const effectivePrimary = availablePlatforms.includes(primaryPlatform)
         ? primaryPlatform
         : availablePlatforms[0];
+      const isEditing = Boolean(editingReactionId);
 
       const res = await authFetch("/api/publish", {
-        method: "POST",
+        method: isEditing ? "PATCH" : "POST",
         body: JSON.stringify({
+          id: isEditing ? editingReactionId : undefined,
           youtubeUrl: youtubeUrl.trim() || undefined,
           tiktokUrl: tiktokUrl.trim() || undefined,
           xInput: xInput.trim() || undefined,
@@ -372,11 +479,14 @@ export function AdminStudioClient({
       await refreshStore();
       setToast({
         type: "ok",
-        text: slotNum
+        text: isEditing
+          ? "Saved changes to Reaction & Article in Firestore!"
+          : slotNum
           ? `Published to Firestore, Hero Slide ${slotNum}, Matchday Reactions & Articles!`
           : "Published simultaneously to Firestore, Matchday Reactions & Articles!",
         link: `/articles/${data.article.slug}`,
       });
+      setEditingReactionId(null);
       setTiktokUrl("");
       setXInput("");
       setYoutubeUrl("");
@@ -386,10 +496,11 @@ export function AdminStudioClient({
       setSummary("");
       setHeadline("");
       setArticleBody("");
+      setArticlePreviewMode(false);
     } catch (err) {
       setToast({
         type: "err",
-        text: err instanceof Error ? err.message : "Failed to publish",
+        text: err instanceof Error ? err.message : "Failed to save article",
       });
     } finally {
       setPublishingPipeline(false);
@@ -871,17 +982,31 @@ export function AdminStudioClient({
       {tab === "pipeline" && (
         <form onSubmit={handlePublishPipeline} className="grid gap-8 lg:grid-cols-12">
           <div className="space-y-6 rounded-xl border border-[#d8d8e0] bg-white p-6 lg:col-span-7">
-            <div className="flex items-center justify-between border-b border-dashed border-[#e5e5ea] pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-[#e5e5ea] pb-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-[#0d0d0f]">
-                  Publish Reaction &amp; Article
+                  {editingReactionId
+                    ? "Edit Reaction & Article"
+                    : "Publish Reaction & Article"}
                 </h2>
                 <p className="text-xs text-[#6e6e77]">
-                  Publishes your reaction video into Matchday Reactions (/reactions) and pairs
-                  your pasted editorial in /articles automatically.
+                  {editingReactionId
+                    ? "Updating this pair will refresh both Matchday Reactions (/reactions) and /articles."
+                    : "Publishes your reaction video into Matchday Reactions (/reactions) and pairs your pasted editorial in /articles automatically."}
                 </p>
               </div>
-              <Tv className="h-5 w-5 text-[#7c3aed]" />
+              <div className="flex items-center gap-2">
+                {editingReactionId && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEditReaction}
+                    className="rounded-md border border-[#d8d8e0] bg-[#f6f6f8] px-3 py-1.5 text-xs font-semibold text-[#0d0d0f] hover:border-red-400 hover:text-red-600"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+                <Tv className="h-5 w-5 text-[#7c3aed]" />
+              </div>
             </div>
 
             {/* Step 1: Multi-Platform Video Links & Embeds */}
@@ -1100,30 +1225,124 @@ export function AdminStudioClient({
               </div>
 
               <div>
-                <div className="mb-1.5 flex items-center justify-between">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <label className="text-xs font-semibold text-[#6e6e77]">
-                    Polished Article Body (blank line between paragraphs) *
+                    Polished Article Body (supports ## Heading, **bold**, *italic*, &gt; quote, - list) *
                   </label>
-                  <span className="font-mono text-[11px] text-[#7c3aed]">
-                    {articleMetrics.words} words · ~{articleMetrics.readMin} min read
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] text-[#7c3aed]">
+                      {articleMetrics.words} words · ~{articleMetrics.readMin} min read
+                    </span>
+                    <div className="inline-flex overflow-hidden rounded-md border border-[#d8d8e0] bg-white text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setArticlePreviewMode(false)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 transition-colors ${
+                          !articlePreviewMode
+                            ? "bg-[#0d0d0f] text-white"
+                            : "text-[#6e6e77] hover:text-[#0d0d0f]"
+                        }`}
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Write
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setArticlePreviewMode(true)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 transition-colors ${
+                          articlePreviewMode
+                            ? "bg-[#7c3aed] text-white"
+                            : "text-[#6e6e77] hover:text-[#0d0d0f]"
+                        }`}
+                      >
+                        <Eye className="h-3 w-3" />
+                        Preview
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <textarea
-                  required
-                  rows={8}
-                  value={articleBody}
-                  onChange={(e) => setArticleBody(e.target.value)}
-                  placeholder="Clean, sharp editorial prose that pairs alongside Kombo's reaction video..."
-                  className="w-full rounded-lg border border-[#d8d8e0] bg-white px-4 py-3 text-sm leading-relaxed text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
-                />
+
+                {/* Quick Markdown Formatting Toolbar */}
+                <div className="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-[#d8d8e0] bg-white px-2.5 py-1.5">
+                  <button
+                    type="button"
+                    onClick={() => applyArticleFormat("h2")}
+                    className="rounded border border-[#e5e5ea] px-2 py-1 text-[11px] font-bold text-[#0d0d0f] hover:border-[#7c3aed] hover:text-[#7c3aed]"
+                    title="Section Heading (## )"
+                  >
+                    ## H2
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyArticleFormat("h3")}
+                    className="rounded border border-[#e5e5ea] px-2 py-1 text-[11px] font-semibold text-[#0d0d0f] hover:border-[#7c3aed] hover:text-[#7c3aed]"
+                    title="Subheading (### )"
+                  >
+                    ### H3
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyArticleFormat("bold")}
+                    className="rounded border border-[#e5e5ea] px-2 py-1 text-[11px] font-extrabold text-[#0d0d0f] hover:border-[#7c3aed] hover:text-[#7c3aed]"
+                    title="Bold (**text**)"
+                  >
+                    B
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyArticleFormat("italic")}
+                    className="rounded border border-[#e5e5ea] px-2 py-1 text-[11px] italic font-semibold text-[#0d0d0f] hover:border-[#7c3aed] hover:text-[#7c3aed]"
+                    title="Italic (*text*)"
+                  >
+                    I
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyArticleFormat("quote")}
+                    className="rounded border border-[#e5e5ea] px-2 py-1 text-[11px] font-semibold text-[#0d0d0f] hover:border-[#7c3aed] hover:text-[#7c3aed]"
+                    title="Blockquote (> )"
+                  >
+                    Quote
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyArticleFormat("list")}
+                    className="rounded border border-[#e5e5ea] px-2 py-1 text-[11px] font-semibold text-[#0d0d0f] hover:border-[#7c3aed] hover:text-[#7c3aed]"
+                    title="Bullet Point (- )"
+                  >
+                    • List
+                  </button>
+                </div>
+
+                {articlePreviewMode ? (
+                  <div className="min-h-[220px] w-full rounded-lg border border-[#d8d8e0] bg-white p-4 sm:p-6">
+                    {articleBody.trim() ? (
+                      <RichArticleBody paragraphs={splitArticleBlocks(articleBody)} />
+                    ) : (
+                      <p className="text-sm text-[#6e6e77]">
+                        Nothing written yet. Switch back to Write or paste your article text.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <textarea
+                    ref={articleTextareaRef}
+                    required
+                    rows={10}
+                    value={articleBody}
+                    onChange={(e) => setArticleBody(e.target.value)}
+                    placeholder={`## Why the tactical shift worked\n\nWrite your reaction here with **bold emphasis** and *italic nuance*...\n\n- Key moment one\n- Key moment two`}
+                    className="w-full rounded-lg border border-[#d8d8e0] bg-white px-4 py-3 text-sm leading-relaxed text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
+                  />
+                )}
               </div>
 
               {articleBody.trim() && (
                 <ArticleAudioPlayer
                   title={headline}
-                  text={articleBody}
+                  text={stripMarkdownForPlainText(articleBody)}
                   compact
-                  label={`TTS Audio Check: Generated Article (~${articleMetrics.readMin} min)`}
+                  label={`TTS Audio Check: Article (~${articleMetrics.readMin} min)`}
                 />
               )}
             </div>
@@ -1260,10 +1479,94 @@ export function AdminStudioClient({
               >
                 <Layers className="h-4 w-4" />
                 {publishingPipeline
-                  ? "Publishing to Matchday Reactions & Articles..."
+                  ? editingReactionId
+                    ? "Saving Reaction & Article..."
+                    : "Publishing to Matchday Reactions & Articles..."
+                  : editingReactionId
+                  ? "Save Article & Video Changes"
                   : "Publish to Matchday & Articles (1-Click)"}
               </button>
             </div>
+
+            {/* Replace Hero Article / Quick Edit Published Article */}
+            {store.reactions.length > 0 && (
+              <div className="space-y-4 rounded-xl border border-[#d8d8e0] bg-white p-5">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#7c3aed]">
+                    Home Hero &amp; Edit Published Articles
+                  </p>
+                  <p className="mt-1 text-xs text-[#6e6e77]">
+                    Pick any already-published article to replace a Home Hero slide, or load one above to edit it.
+                  </p>
+                </div>
+
+                <div className="space-y-2.5">
+                  {([1, 2, 3] as const).map((slotNum) => {
+                    const currentInSlot = store.reactions.find((r) => r.heroSlot === slotNum);
+                    return (
+                      <div key={slotNum} className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <label className="font-mono text-[11px] font-bold uppercase text-[#6e6e77]">
+                            Hero Slide 0{slotNum}
+                          </label>
+                          {currentInSlot && (
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditReaction(currentInSlot)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7c3aed] hover:underline"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit Slide {slotNum}
+                            </button>
+                          )}
+                        </div>
+                        <select
+                          value={currentInSlot?.id || ""}
+                          onChange={(e) => handleAssignHeroSlot(e.target.value, slotNum)}
+                          className="w-full rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] px-3 py-2 text-xs font-semibold text-[#0d0d0f] focus:border-[#7c3aed] focus:bg-white focus:outline-none"
+                        >
+                          <option value="" disabled>
+                            Choose published article for Slide {slotNum}...
+                          </option>
+                          {store.reactions.map((rx) => {
+                            const art = store.articles.find((a) => a.reactionId === rx.id);
+                            return (
+                              <option key={rx.id} value={rx.id}>
+                                {art?.headline || rx.title}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="border-t border-dashed border-[#e5e5ea] pt-3">
+                  <label className="mb-1.5 block text-xs font-semibold text-[#6e6e77]">
+                    Load Published Article to Edit
+                  </label>
+                  <select
+                    value={editingReactionId || ""}
+                    onChange={(e) => {
+                      const target = store.reactions.find((r) => r.id === e.target.value);
+                      if (target) handleStartEditReaction(target);
+                    }}
+                    className="w-full rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] px-3 py-2 text-xs font-semibold text-[#0d0d0f] focus:border-[#7c3aed] focus:bg-white focus:outline-none"
+                  >
+                    <option value="">Select any published article to edit...</option>
+                    {store.reactions.map((rx) => {
+                      const art = store.articles.find((a) => a.reactionId === rx.id);
+                      return (
+                        <option key={rx.id} value={rx.id}>
+                          {art?.headline || rx.title}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
         </form>
       )}
@@ -1808,6 +2111,14 @@ export function AdminStudioClient({
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditReaction(rx)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#7c3aed]/30 bg-[#f3eeff] px-3 py-1.5 text-xs font-semibold text-[#6d28d9] hover:bg-[#7c3aed] hover:text-white"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </button>
                       <Link
                         href={`/articles/${rx.articleSlug}`}
                         className="rounded-md border border-[#d8d8e0] bg-[#f6f6f8] px-3 py-1.5 text-xs font-semibold text-[#0d0d0f] hover:border-[#7c3aed]"

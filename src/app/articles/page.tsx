@@ -17,7 +17,7 @@ async function ArticlesContent() {
 
 export default function ArticlesPage() {
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-6xl space-y-6 overflow-x-hidden px-4 py-8 sm:px-6 lg:px-8">
       <div className="space-y-1.5">
         <p className="text-xs font-semibold uppercase tracking-wider text-[#7c3aed]">
           Editorial Desk

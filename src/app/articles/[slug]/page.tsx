@@ -5,10 +5,12 @@ import { Suspense } from "react";
 import { ArrowLeft, Calendar, Clock, Tv } from "lucide-react";
 import { readStore } from "@/lib/store";
 import { getEffectiveVideoSources } from "@/lib/video";
+import { stripMarkdownForPlainText } from "@/lib/markdown";
 import { ArticleAudioPlayer } from "@/components/ArticleAudioPlayer";
 import { FolderBadge } from "@/components/FolderBadge";
 import { MultiPlatformPlayer } from "@/components/MultiPlatformPlayer";
 import { ArticleDetailSkeleton } from "@/components/PageSkeletons";
+import { RichArticleBody } from "@/components/RichArticleBody";
 import { TelegramIcon } from "@/components/SocialIcons";
 
 interface ArticleDetailProps {
@@ -31,7 +33,7 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
     .slice(0, 3);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-6xl overflow-x-hidden px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/articles"
@@ -51,10 +53,10 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
       </div>
 
       {/* Dual-Screen Layout: Polished Article + Paired Reaction Video */}
-      <div className="grid gap-8 lg:grid-cols-12">
+      <div className="grid min-w-0 gap-8 lg:grid-cols-12">
         {/* Left: Polished SEO Article */}
-        <article className="space-y-6 rounded-xl border border-[#d8d8e0] bg-white p-6 sm:p-10 lg:col-span-7">
-          <div className="flex flex-wrap gap-1.5">
+        <article className="min-w-0 max-w-full space-y-6 overflow-hidden rounded-xl border border-[#d8d8e0] bg-white p-5 sm:p-10 lg:col-span-7">
+          <div className="flex min-w-0 flex-wrap gap-1.5">
             {article.folderSlugs.map((folderSlug) => (
               <FolderBadge
                 key={folderSlug}
@@ -65,15 +67,15 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
             ))}
           </div>
 
-          <h1 className="font-display text-2xl font-bold leading-tight text-[#0d0d0f] sm:text-4xl">
+          <h1 className="font-display break-words text-2xl font-bold leading-tight text-[#0d0d0f] [overflow-wrap:anywhere] sm:text-4xl">
             {article.headline}
           </h1>
 
-          <p className="border-l-2 border-[#7c3aed] pl-4 text-base font-medium leading-relaxed text-[#44444c]">
+          <p className="break-words border-l-2 border-[#7c3aed] pl-4 text-base font-medium leading-relaxed text-[#44444c] [overflow-wrap:anywhere]">
             {article.excerpt}
           </p>
 
-          <div className="flex flex-wrap items-center gap-4 border-y border-dashed border-[#e5e5ea] py-3.5 text-xs text-[#6e6e77]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-dashed border-[#e5e5ea] py-3.5 text-xs text-[#6e6e77]">
             <span>
               By <strong className="text-[#0d0d0f]">{article.authorName}</strong>
             </span>
@@ -94,15 +96,11 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
           {/* Free Text-to-Speech Audio Player */}
           <ArticleAudioPlayer
             title={article.headline}
-            text={article.bodyParagraphs.join("\n\n")}
+            text={stripMarkdownForPlainText(article.bodyParagraphs.join("\n\n"))}
             label={`Listen to Article (${article.readMinutes} min read)`}
           />
 
-          <div className="space-y-5 text-base leading-[1.82] text-[#27272a]">
-            {article.bodyParagraphs.map((para, idx) => (
-              <p key={idx}>{para}</p>
-            ))}
-          </div>
+          <RichArticleBody paragraphs={article.bodyParagraphs} />
 
           {/* Bottom Telegram Funnel */}
           <div className="mt-8 rounded-xl border border-[#27272f] bg-[#0d0d0f] p-6 text-white">
@@ -127,8 +125,8 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
         </article>
 
         {/* Right: Sticky Paired Multi-Platform Reaction Video */}
-        <aside className="lg:col-span-5">
-          <div className="sticky top-24 space-y-5 rounded-xl border border-[#d8d8e0] bg-white p-5">
+        <aside className="min-w-0 max-w-full lg:col-span-5">
+          <div className="sticky top-24 min-w-0 space-y-5 overflow-hidden rounded-xl border border-[#d8d8e0] bg-white p-4 sm:p-5">
             <div className="flex items-center justify-between border-b border-dashed border-[#e5e5ea] pb-3">
               <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#0d0d0f]">
                 <span className="h-2 w-2 rounded-xs bg-[#7c3aed]" />
@@ -176,13 +174,13 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
               <Link
                 key={rel.id}
                 href={`/articles/${rel.slug}`}
-                className="group rounded-xl border border-[#d8d8e0] bg-white p-5 transition-colors hover:border-[#7c3aed]"
+                className="group min-w-0 rounded-xl border border-[#d8d8e0] bg-white p-5 transition-colors hover:border-[#7c3aed]"
               >
                 <p className="text-xs text-[#6e6e77]">{rel.readMinutes} min read</p>
-                <h3 className="font-display mt-1.5 text-sm font-bold leading-snug text-[#0d0d0f] transition-colors group-hover:text-[#7c3aed]">
+                <h3 className="font-display mt-1.5 break-words text-sm font-bold leading-snug text-[#0d0d0f] transition-colors group-hover:text-[#7c3aed]">
                   {rel.headline}
                 </h3>
-                <p className="mt-1.5 line-clamp-2 text-xs text-[#6e6e77]">
+                <p className="mt-1.5 line-clamp-2 break-words text-xs text-[#6e6e77]">
                   {rel.excerpt}
                 </p>
               </Link>

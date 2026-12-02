@@ -13,6 +13,7 @@ import {
   VideoPlatform,
 } from "./types";
 import { mergeAllFolders } from "./folders";
+import { splitArticleBlocks, stripMarkdownForPlainText } from "./markdown";
 import { resolveVideoSources } from "./video";
 import { parseYouTubeUrl, slugify } from "./youtube";
 import {
@@ -341,13 +342,12 @@ export async function publishVideoToArticle(
   const reactionId = `rx-${Date.now()}`;
   const articleId = `art-${Date.now()}`;
 
-  const bodyParagraphs = input.bodyText
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  const bodyParagraphs = splitArticleBlocks(input.bodyText);
 
-  const wordCount = bodyParagraphs.join(" ").split(/\s+/).filter(Boolean).length;
+  const plainArticleText = stripMarkdownForPlainText(bodyParagraphs.join(" "));
+  const wordCount = plainArticleText.split(/\s+/).filter(Boolean).length;
   const readMinutes = Math.max(2, Math.round(wordCount / 180));
+  const autoExcerpt = plainArticleText.slice(0, 180);
 
   const resolvedThumbnail =
     input.thumbnailUrl?.trim() ||
@@ -386,7 +386,7 @@ export async function publishVideoToArticle(
     id: reactionId,
     slug: finalSlug,
     title: input.title.trim(),
-    summary: input.summary.trim() || bodyParagraphs[0]?.slice(0, 180) || input.title.trim(),
+    summary: input.summary.trim() || autoExcerpt || input.title.trim(),
     youtubeUrl: videoSources.youtubeUrl || "",
     youtubeId: videoSources.youtubeId || "",
     videoSources,
@@ -405,7 +405,7 @@ export async function publishVideoToArticle(
     slug: finalSlug,
     reactionId,
     headline: input.headline.trim(),
-    excerpt: input.summary.trim() || bodyParagraphs[0]?.slice(0, 180) || input.headline.trim(),
+    excerpt: input.summary.trim() || autoExcerpt || input.headline.trim(),
     bodyParagraphs,
     rawTranscript: input.rawTranscript?.trim() || undefined,
     youtubeUrl: videoSources.youtubeUrl || "",
@@ -437,6 +437,148 @@ export async function publishVideoToArticle(
 
   await Promise.all(writes);
   return { reaction, article };
+}
+
+export async function updateReactionAndArticle(
+  reactionId: string,
+  input: PublishVideoToArticleInput,
+  idToken: string
+): Promise<{
+  reaction: ReactionItem;
+  article: ArticleItem;
+}> {
+  const token = requireToken(idToken);
+  const videoSources = resolveVideoSources({
+    youtubeUrl: input.youtubeUrl,
+    tiktokUrl: input.tiktokUrl,
+    xInput: input.xInput,
+    facebookUrl: input.facebookUrl,
+    primaryPlatform: input.primaryPlatform,
+  });
+
+  if (!videoSources) {
+    throw new Error(
+      "Provide at least one valid video link or embed code (TikTok, X, YouTube, or Facebook)."
+    );
+  }
+  if (!input.title.trim() || !input.headline.trim() || !input.bodyText.trim()) {
+    throw new Error("Title, article headline, and article body are required.");
+  }
+  if (!input.folderSlugs.length) {
+    throw new Error("Select at least one Club, Country, or Competition folder.");
+  }
+
+  await ensureSeededBeforeMutation(token);
+  const store = await readStore(token);
+
+  const existingReaction = store.reactions.find((r) => r.id === reactionId);
+  if (!existingReaction) {
+    throw new Error("Could not find reaction to update.");
+  }
+  const existingArticle = store.articles.find((a) => a.reactionId === reactionId);
+
+  const bodyParagraphs = splitArticleBlocks(input.bodyText);
+  const plainArticleText = stripMarkdownForPlainText(bodyParagraphs.join(" "));
+  const wordCount = plainArticleText.split(/\s+/).filter(Boolean).length;
+  const readMinutes = Math.max(2, Math.round(wordCount / 180));
+  const autoExcerpt = plainArticleText.slice(0, 180);
+
+  const resolvedThumbnail =
+    input.thumbnailUrl?.trim() ||
+    (videoSources.youtubeId
+      ? `https://i.ytimg.com/vi/${videoSources.youtubeId}/hqdefault.jpg`
+      : existingReaction.thumbnailUrl || "/images/camp-nou.jpg");
+
+  const targetSlot =
+    input.heroSlot === 1 || input.heroSlot === 2 || input.heroSlot === 3
+      ? input.heroSlot
+      : null;
+
+  const writes: Promise<void>[] = [];
+  if (targetSlot !== null) {
+    for (const existing of store.reactions) {
+      if (existing.id !== reactionId && existing.heroSlot === targetSlot) {
+        writes.push(
+          setDocument(
+            COLLECTIONS.reactions,
+            existing.id,
+            { ...existing, heroSlot: null, isFeatured: false } as unknown as Record<
+              string,
+              unknown
+            >,
+            token
+          )
+        );
+      }
+    }
+  }
+
+  const updatedReaction: ReactionItem = {
+    ...existingReaction,
+    title: input.title.trim(),
+    summary: input.summary.trim() || autoExcerpt || input.title.trim(),
+    youtubeUrl: videoSources.youtubeUrl || existingReaction.youtubeUrl || "",
+    youtubeId: videoSources.youtubeId || existingReaction.youtubeId || "",
+    videoSources,
+    thumbnailUrl: resolvedThumbnail,
+    folderSlugs: input.folderSlugs,
+    durationLabel: input.durationLabel?.trim() || existingReaction.durationLabel || "04:00",
+    matchLabel: input.matchLabel?.trim() || existingReaction.matchLabel || "Matchday Reaction",
+    isFeatured: targetSlot !== null,
+    heroSlot: targetSlot,
+  };
+
+  const articleSlug = existingArticle?.slug || existingReaction.articleSlug;
+  const updatedArticle: ArticleItem = existingArticle
+    ? {
+        ...existingArticle,
+        headline: input.headline.trim(),
+        excerpt: input.summary.trim() || autoExcerpt || input.headline.trim(),
+        bodyParagraphs,
+        folderSlugs: input.folderSlugs,
+        youtubeUrl: videoSources.youtubeUrl || existingArticle.youtubeUrl || "",
+        youtubeId: videoSources.youtubeId || existingArticle.youtubeId || "",
+        videoSources,
+        thumbnailUrl: resolvedThumbnail,
+        readMinutes,
+        authorName: input.authorName?.trim() || existingArticle.authorName,
+      }
+    : {
+        id: `art-${Date.now()}`,
+        slug: articleSlug,
+        headline: input.headline.trim(),
+        excerpt: input.summary.trim() || autoExcerpt || input.headline.trim(),
+        bodyParagraphs,
+        folderSlugs: input.folderSlugs,
+        youtubeUrl: videoSources.youtubeUrl || "",
+        youtubeId: videoSources.youtubeId || "",
+        videoSources,
+        thumbnailUrl: resolvedThumbnail,
+        reactionId: updatedReaction.id,
+        publishedAt: updatedReaction.publishedAt,
+        readMinutes,
+        authorName: input.authorName?.trim() || "Kombo Editorial Desk",
+      };
+
+  writes.push(
+    setDocument(
+      COLLECTIONS.reactions,
+      updatedReaction.id,
+      updatedReaction as unknown as Record<string, unknown>,
+      token
+    )
+  );
+  writes.push(
+    setDocument(
+      COLLECTIONS.articles,
+      updatedArticle.id,
+      updatedArticle as unknown as Record<string, unknown>,
+      token
+    )
+  );
+
+  await Promise.all(writes);
+  return { reaction: updatedReaction, article: updatedArticle };
 }
 
 export async function deleteReactionAndArticle(

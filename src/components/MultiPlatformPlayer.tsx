@@ -177,7 +177,7 @@ export function MultiPlatformPlayer({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 w-full max-w-full space-y-3 overflow-hidden">
       {renderPlayerStage()}
 
       {/* Multi-Platform Switcher & "Also Watch Along On" Bar */}

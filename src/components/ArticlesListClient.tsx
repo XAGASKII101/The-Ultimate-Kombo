@@ -74,8 +74,8 @@ export function ArticlesListClient({
   }, [articles, selectedFolder, queryInput, urlQuery, customFolders, sortBy]);
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-3 rounded-xl border border-[#d8d8e0] bg-white p-4 sm:p-5">
+    <div className="min-w-0 max-w-full space-y-6 overflow-x-hidden">
+      <div className="min-w-0 space-y-3 rounded-xl border border-[#d8d8e0] bg-white p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6e6e77]" />
@@ -157,77 +157,86 @@ export function ArticlesListClient({
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
-          {filtered.map((art) => (
-            <article
-              key={art.id}
-              className="group grid overflow-hidden rounded-xl border border-[#d8d8e0] bg-white transition-all hover:border-[#7c3aed] hover:shadow-2xs md:grid-cols-12"
-            >
-              <Link
-                href={`/articles/${art.slug}`}
-                className="relative aspect-video overflow-hidden bg-[#0d0d0f] md:col-span-4 md:aspect-auto md:min-h-[200px]"
+        <div className="min-w-0 space-y-4">
+          {filtered.map((art) => {
+            const visibleTags = art.folderSlugs.slice(0, 4);
+            const extraTagCount = art.folderSlugs.length - visibleTags.length;
+            return (
+              <article
+                key={art.id}
+                className="group grid min-w-0 overflow-hidden rounded-xl border border-[#d8d8e0] bg-white transition-all hover:border-[#7c3aed] hover:shadow-2xs md:grid-cols-12"
               >
-                <div className="h-full w-full md:absolute md:inset-0">
-                  <MediaThumb
-                    src={art.thumbnailUrl}
-                    alt={art.headline}
-                    className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
-                  />
-                </div>
-                <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md border border-black/10 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-[#0d0d0f] shadow-2xs">
-                  <Play className="h-3 w-3 fill-[#7c3aed] text-[#7c3aed]" />
-                  Paired Video
-                </span>
-              </Link>
+                <Link
+                  href={`/articles/${art.slug}`}
+                  className="relative aspect-video min-w-0 overflow-hidden bg-[#0d0d0f] md:col-span-4 md:aspect-auto md:min-h-[200px]"
+                >
+                  <div className="h-full w-full md:absolute md:inset-0">
+                    <MediaThumb
+                      src={art.thumbnailUrl}
+                      alt={art.headline}
+                      className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                  </div>
+                  <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md border border-black/10 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-[#0d0d0f] shadow-2xs">
+                    <Play className="h-3 w-3 fill-[#7c3aed] text-[#7c3aed]" />
+                    Paired Video
+                  </span>
+                </Link>
 
-              <div className="flex flex-col justify-between p-5 sm:p-6 md:col-span-8">
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {art.folderSlugs.map((slug) => (
-                        <FolderBadge
-                          key={slug}
-                          slug={slug}
-                          customFolders={customFolders}
-                        />
-                      ))}
+                <div className="flex min-w-0 flex-col justify-between p-5 sm:p-6 md:col-span-8">
+                  <div className="min-w-0 space-y-2.5">
+                    <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                        {visibleTags.map((slug) => (
+                          <FolderBadge
+                            key={slug}
+                            slug={slug}
+                            customFolders={customFolders}
+                          />
+                        ))}
+                        {extraTagCount > 0 && (
+                          <span className="inline-flex items-center rounded-md border border-[#d8d8e0] bg-[#f6f6f8] px-2 py-0.5 text-[11px] font-semibold text-[#6e6e77]">
+                            +{extraTagCount} more
+                          </span>
+                        )}
+                      </div>
+                      <span className="shrink-0 text-xs font-medium text-[#6e6e77]">
+                        {art.readMinutes} min read
+                      </span>
                     </div>
-                    <span className="text-xs font-medium text-[#6e6e77]">
-                      {art.readMinutes} min read
-                    </span>
+
+                    <Link href={`/articles/${art.slug}`} className="block min-w-0">
+                      <h2 className="font-display break-words text-lg font-bold leading-snug text-[#0d0d0f] transition-colors group-hover:text-[#7c3aed] [overflow-wrap:anywhere] sm:text-xl">
+                        {art.headline}
+                      </h2>
+                    </Link>
+
+                    <p className="break-words text-sm leading-relaxed text-[#6e6e77] [overflow-wrap:anywhere]">
+                      {art.excerpt}
+                    </p>
                   </div>
 
-                  <Link href={`/articles/${art.slug}`}>
-                    <h2 className="font-display text-lg font-bold leading-snug text-[#0d0d0f] transition-colors group-hover:text-[#7c3aed] sm:text-xl">
-                      {art.headline}
-                    </h2>
-                  </Link>
-
-                  <p className="text-sm leading-relaxed text-[#6e6e77]">
-                    {art.excerpt}
-                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#e5e5ea] pt-4 text-xs text-[#6e6e77]">
+                    <span>
+                      {art.authorName} ·{" "}
+                      {new Date(art.publishedAt).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}
+                    </span>
+                    <Link
+                      href={`/articles/${art.slug}`}
+                      className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-[#7c3aed] hover:underline"
+                    >
+                      Read + Watch
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
                 </div>
-
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#e5e5ea] pt-4 text-xs text-[#6e6e77]">
-                  <span>
-                    {art.authorName} ·{" "}
-                    {new Date(art.publishedAt).toLocaleDateString("en-US", {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </span>
-                  <Link
-                    href={`/articles/${art.slug}`}
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#7c3aed] hover:underline"
-                  >
-                    Read + Watch
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </div>
