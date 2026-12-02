@@ -165,13 +165,15 @@ export function ArticlesListClient({
             >
               <Link
                 href={`/articles/${art.slug}`}
-                className="relative aspect-video overflow-hidden bg-[#0d0d0f] md:col-span-4 md:aspect-auto"
+                className="relative aspect-video overflow-hidden bg-[#0d0d0f] md:col-span-4 md:aspect-auto md:min-h-[200px]"
               >
-                <MediaThumb
-                  src={art.thumbnailUrl}
-                  alt={art.headline}
-                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                />
+                <div className="h-full w-full md:absolute md:inset-0">
+                  <MediaThumb
+                    src={art.thumbnailUrl}
+                    alt={art.headline}
+                    className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]"
+                  />
+                </div>
                 <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-md border border-black/10 bg-white/95 px-2.5 py-1 text-[11px] font-semibold text-[#0d0d0f] shadow-2xs">
                   <Play className="h-3 w-3 fill-[#7c3aed] text-[#7c3aed]" />
                   Paired Video

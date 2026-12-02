@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   User,
   onAuthStateChanged,
@@ -20,18 +20,13 @@ import {
   Layers,
   Lock,
   LogOut,
-  Mic,
-  MicOff,
   Plus,
   RefreshCw,
   Search,
   Send,
   ShieldCheck,
-  Sparkles,
   Trash2,
   Tv,
-  Upload,
-  Wand2,
 } from "lucide-react";
 import { FOLDER_CATEGORY_LABELS, mergeAllFolders } from "@/lib/folders";
 import { firebaseAuth, googleProvider } from "@/lib/firebase";
@@ -50,8 +45,6 @@ import {
   parseYouTubeUrl,
   PLATFORM_LABELS,
 } from "@/lib/video";
-import { transcribeMediaBlobInBrowser } from "@/lib/browser-whisper";
-import { polishTranscriptDraft } from "@/lib/youtube";
 import { ArticleAudioPlayer } from "./ArticleAudioPlayer";
 import { FolderCrest } from "./FolderCrest";
 import { StudioSkeleton } from "./PageSkeletons";
@@ -96,14 +89,6 @@ export function AdminStudioClient({
   const [matchLabel, setMatchLabel] = useState("Champions League • Full-Time");
   const [durationLabel, setDurationLabel] = useState("05:10");
   const [summary, setSummary] = useState("");
-  const [rawTranscript, setRawTranscript] = useState("");
-  const [aiMinutes, setAiMinutes] = useState<number>(8);
-  const [transcribing, setTranscribing] = useState(false);
-  const [transcribeStatus, setTranscribeStatus] = useState("");
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [dictating, setDictating] = useState(false);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
-  const mediaUploadRef = useRef<HTMLInputElement | null>(null);
   const [headline, setHeadline] = useState("");
   const [articleBody, setArticleBody] = useState("");
   const [selectedFolders, setSelectedFolders] = useState<string[]>([
@@ -335,307 +320,6 @@ export function AdminStudioClient({
     }
   }
 
-  async function handleExtractTranscript() {
-    if (availablePlatforms.length === 0) {
-      setToast({
-        type: "err",
-        text: "Paste a TikTok, X, YouTube, or Facebook video link first to transcribe what Kombo said.",
-      });
-      return;
-    }
-    setTranscribing(true);
-    setTranscribeStatus("Inspecting video stream & captions...");
-    setToast(null);
-    try {
-      const res = await authFetch("/api/transcribe", {
-        method: "POST",
-        body: JSON.stringify({
-          youtubeUrl,
-          tiktokUrl,
-          xInput,
-          facebookUrl,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        spokenTranscript?: string;
-        transcript?: string;
-        postCaption?: string;
-        proxyMediaUrl?: string;
-        fallbackProxyMediaUrl?: string;
-        suggestedThumbnail?: string;
-        note?: string;
-      };
-      if (!res.ok) throw new Error(data.error || "Could not extract transcript");
-
-      if (data.suggestedThumbnail && !customThumbUrl.trim()) {
-        setCustomThumbUrl(data.suggestedThumbnail);
-      }
-
-      const spoken = (data.spokenTranscript || data.transcript || "").trim();
-      if (spoken) {
-        setRawTranscript((prev) =>
-          prev.trim() ? `${prev.trim()}\n\n${spoken}` : spoken
-        );
-        setToast({
-          type: "ok",
-          text: data.note || "Extracted Kombo's full spoken video transcript.",
-        });
-        return;
-      }
-
-      if (data.proxyMediaUrl) {
-        const tryTranscribeProxyUrl = async (proxyUrl: string) => {
-          const mediaRes = await authFetch(proxyUrl, { method: "GET" });
-          if (!mediaRes.ok) {
-            const mediaErr = (await mediaRes.json().catch(() => ({}))) as {
-              error?: string;
-            };
-            throw new Error(
-              mediaErr.error || "Could not stream video audio through proxy."
-            );
-          }
-          const mediaBlob = await mediaRes.blob();
-          return await transcribeMediaBlobInBrowser(mediaBlob, (status) =>
-            setTranscribeStatus(status)
-          );
-        };
-
-        setTranscribeStatus(
-          data.note ||
-            "Downloading video audio for free in-browser Whisper speech AI..."
-        );
-        let whisperTranscript = "";
-        try {
-          whisperTranscript = await tryTranscribeProxyUrl(data.proxyMediaUrl);
-        } catch (primaryErr) {
-          if (data.fallbackProxyMediaUrl) {
-            setTranscribeStatus(
-              "Primary video audio track couldn't decode; retrying lightweight audio stream..."
-            );
-            whisperTranscript = await tryTranscribeProxyUrl(
-              data.fallbackProxyMediaUrl
-            );
-          } else {
-            throw primaryErr;
-          }
-        }
-
-        setRawTranscript((prev) =>
-          prev.trim() ? `${prev.trim()}\n\n${whisperTranscript}` : whisperTranscript
-        );
-        setToast({
-          type: "ok",
-          text: "Transcribed every spoken word from Kombo's video using free Whisper speech AI.",
-        });
-        return;
-      }
-
-      if (data.postCaption?.trim()) {
-        setRawTranscript((prev) =>
-          prev.trim()
-            ? `${prev.trim()}\n\n[Post Caption Context]\n${data.postCaption}`
-            : `[Post Caption Context]\n${data.postCaption}`
-        );
-      }
-      setToast({
-        type: "err",
-        text:
-          data.note ||
-          "Could not pull the audio stream automatically. Upload the downloaded video or use Live Mic Dictate.",
-      });
-    } catch (err) {
-      setToast({
-        type: "err",
-        text: err instanceof Error ? err.message : "Failed to transcribe video speech",
-      });
-    } finally {
-      setTranscribing(false);
-      setTranscribeStatus("");
-    }
-  }
-
-  async function handleUploadMediaTranscribe(
-    e: React.ChangeEvent<HTMLInputElement>
-  ) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setTranscribing(true);
-    setTranscribeStatus(`Reading ${file.name} for free Whisper speech AI...`);
-    setToast(null);
-    try {
-      const whisperTranscript = await transcribeMediaBlobInBrowser(
-        file,
-        (status) => setTranscribeStatus(status)
-      );
-      setRawTranscript((prev) =>
-        prev.trim() ? `${prev.trim()}\n\n${whisperTranscript}` : whisperTranscript
-      );
-      setToast({
-        type: "ok",
-        text: `Transcribed all spoken speech from "${file.name}".`,
-      });
-    } catch (err) {
-      setToast({
-        type: "err",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Could not transcribe uploaded audio/video file.",
-      });
-    } finally {
-      setTranscribing(false);
-      setTranscribeStatus("");
-    }
-  }
-
-  function handleToggleMicDictate() {
-    if (dictating && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setDictating(false);
-      return;
-    }
-
-    const win = window as unknown as {
-      SpeechRecognition?: new () => {
-        continuous: boolean;
-        interimResults: boolean;
-        lang: string;
-        onresult: (e: {
-          results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
-        }) => void;
-        onerror: () => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        continuous: boolean;
-        interimResults: boolean;
-        lang: string;
-        onresult: (e: {
-          results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
-        }) => void;
-        onerror: () => void;
-        onend: () => void;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-
-    const SpeechCtor = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!SpeechCtor) {
-      setToast({
-        type: "err",
-        text: "Live browser speech recognition is supported in Chrome or Edge. You can still paste transcript notes directly.",
-      });
-      return;
-    }
-
-    const recognition = new SpeechCtor();
-    recognition.continuous = true;
-    recognition.interimResults = false;
-    recognition.lang = "en-US";
-
-    recognition.onresult = (event) => {
-      const captured: string[] = [];
-      for (let i = 0; i < event.results.length; i++) {
-        const res = event.results[i];
-        if (res.isFinal && res[0]?.transcript) {
-          captured.push(res[0].transcript.trim());
-        }
-      }
-      if (captured.length > 0) {
-        const latest = captured[captured.length - 1];
-        setRawTranscript((prev) => (prev.trim() ? `${prev.trim()} ${latest}` : latest));
-      }
-    };
-
-    recognition.onerror = () => {
-      setDictating(false);
-    };
-    recognition.onend = () => {
-      setDictating(false);
-    };
-
-    recognitionRef.current = recognition;
-    setDictating(true);
-    recognition.start();
-  }
-
-  async function handleGenerateAiArticle() {
-    if (!rawTranscript.trim() && !videoTitle.trim()) {
-      setToast({
-        type: "err",
-        text: "Add a video title or spoken transcript first for the AI Article Writer.",
-      });
-      return;
-    }
-    setAiGenerating(true);
-    setToast(null);
-    try {
-      const folderNames = selectedFolders
-        .map((slug) => allAvailableFolders.find((f) => f.slug === slug)?.name || slug);
-      const res = await authFetch("/api/ai-article", {
-        method: "POST",
-        body: JSON.stringify({
-          transcript: rawTranscript,
-          title: videoTitle,
-          matchLabel,
-          folders: folderNames,
-          targetMinutes: aiMinutes,
-        }),
-      });
-      const data = (await res.json()) as {
-        error?: string;
-        headline?: string;
-        summary?: string;
-        bodyText?: string;
-        article?: string;
-        readMinutes?: number;
-        wordCount?: number;
-        engineUsed?: string;
-        provider?: string;
-      };
-      if (!res.ok) throw new Error(data.error || "Failed to generate AI article");
-      if (data.headline) setHeadline(data.headline);
-      if (data.summary) setSummary(data.summary);
-      const generatedBody = data.bodyText || data.article;
-      if (generatedBody) setArticleBody(generatedBody);
-      setToast({
-        type: "ok",
-        text: `${data.readMinutes || aiMinutes}-min Kombo POV article generated (${data.wordCount || 0} words) via ${data.engineUsed || data.provider || "Kombo AI"}. Review & publish!`,
-      });
-    } catch (err) {
-      setToast({
-        type: "err",
-        text: err instanceof Error ? err.message : "Could not generate AI article",
-      });
-    } finally {
-      setAiGenerating(false);
-    }
-  }
-
-  function handleAutoPolish() {
-    if (!rawTranscript.trim()) {
-      setToast({
-        type: "err",
-        text: "Paste a raw transcript or voice notes first to auto-polish.",
-      });
-      return;
-    }
-    const polished = polishTranscriptDraft(rawTranscript);
-    setArticleBody(polished);
-    if (!summary.trim()) {
-      setSummary(polished.split("\n\n")[0]?.slice(0, 170) || "");
-    }
-    setToast({
-      type: "ok",
-      text: "Transcript cleaned and structured into editorial paragraphs. Review & publish!",
-    });
-  }
-
   async function handlePublishPipeline(e: React.FormEvent) {
     e.preventDefault();
     setToast(null);
@@ -677,7 +361,6 @@ export function AdminStudioClient({
           folderSlugs: selectedFolders,
           headline,
           bodyText: articleBody,
-          rawTranscript,
           isFeatured: slotNum !== null,
           heroSlot: slotNum,
         }),
@@ -701,7 +384,6 @@ export function AdminStudioClient({
       setCustomThumbUrl("");
       setVideoTitle("");
       setSummary("");
-      setRawTranscript("");
       setHeadline("");
       setArticleBody("");
     } catch (err) {
@@ -1130,7 +812,7 @@ export function AdminStudioClient({
       <div className="flex flex-wrap gap-2 rounded-xl border border-[#d8d8e0] bg-white p-2">
         {(
           [
-            { id: "pipeline", label: "1-Click Video → Article", icon: Wand2 },
+            { id: "pipeline", label: "Publish Reaction & Article", icon: Tv },
             { id: "picks", label: `Picks & Community (${store.picks.length})`, icon: Send },
             { id: "media", label: "All Access & Podcast", icon: Camera },
             {
@@ -1192,14 +874,14 @@ export function AdminStudioClient({
             <div className="flex items-center justify-between border-b border-dashed border-[#e5e5ea] pb-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-[#0d0d0f]">
-                  1-Click Video-to-Article Pipeline
+                  Publish Reaction &amp; Article
                 </h2>
                 <p className="text-xs text-[#6e6e77]">
-                  Publishes the YouTube reaction into Matchday Reactions (/reactions) AND pairs
-                  the polished article in /articles automatically.
+                  Publishes your reaction video into Matchday Reactions (/reactions) and pairs
+                  your pasted editorial in /articles automatically.
                 </p>
               </div>
-              <Sparkles className="h-5 w-5 text-[#7c3aed]" />
+              <Tv className="h-5 w-5 text-[#7c3aed]" />
             </div>
 
             {/* Step 1: Multi-Platform Video Links & Embeds */}
@@ -1382,140 +1064,17 @@ export function AdminStudioClient({
               </div>
             </div>
 
-            {/* Step 2: Free Video Speech Transcriber (YouTube + Whisper AI), Mic Dictate, TTS & Kombo POV AI Writer */}
-            <div className="space-y-3 rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-[#7c3aed]">
-                  Step 2: Full Spoken Video Transcript
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    disabled={transcribing}
-                    onClick={handleExtractTranscript}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#d8d8e0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:border-[#7c3aed] hover:text-[#7c3aed] disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-[#7c3aed]" />
-                    {transcribing
-                      ? "Transcribing Speech..."
-                      : "Transcribe Video Speech (Free)"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={transcribing}
-                    onClick={() => mediaUploadRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#d8d8e0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0d0d0f] transition-colors hover:border-[#7c3aed] hover:text-[#7c3aed] disabled:opacity-50"
-                  >
-                    <Upload className="h-3.5 w-3.5 text-[#7c3aed]" />
-                    Upload Video/Audio
-                  </button>
-                  <input
-                    ref={mediaUploadRef}
-                    type="file"
-                    accept="video/*,audio/*"
-                    onChange={handleUploadMediaTranscribe}
-                    className="hidden"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleToggleMicDictate}
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                      dictating
-                        ? "border-red-500 bg-red-600 text-white"
-                        : "border-[#d8d8e0] bg-white text-[#0d0d0f] hover:border-[#7c3aed]"
-                    }`}
-                  >
-                    {dictating ? (
-                      <>
-                        <MicOff className="h-3.5 w-3.5" />
-                        Stop Dictate
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="h-3.5 w-3.5 text-[#7c3aed]" />
-                        Live Mic Dictate
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {transcribeStatus && (
-                <div className="rounded-md border border-[#7c3aed]/25 bg-[#f3eeff] px-3 py-2 text-xs font-medium text-[#7c3aed]">
-                  {transcribeStatus}
-                </div>
-              )}
-
-              <textarea
-                rows={5}
-                value={rawTranscript}
-                onChange={(e) => setRawTranscript(e.target.value)}
-                placeholder="Click 'Transcribe Video Speech (Free)' to extract EVERY WORD Kombo said in the YouTube/TikTok/X video (via Whisper speech AI), upload an MP4/MP3 clip, or use Live Mic Dictate..."
-                className="w-full rounded-lg border border-[#d8d8e0] bg-white px-4 py-3 text-sm text-[#0d0d0f] placeholder:text-[#6e6e77]/70 focus:border-[#7c3aed] focus:outline-none"
-              />
-
-              {rawTranscript.trim() && (
-                <ArticleAudioPlayer
-                  text={rawTranscript}
-                  compact
-                  label="TTS Audio Preview: Kombo's Transcript"
-                />
-              )}
-
-              {/* Free AI Long-Form Article Generator (6 to 15 min read, Kombo 1st-Person POV) */}
-              <div className="space-y-3 rounded-lg border border-[#7c3aed]/25 bg-[#f3eeff]/65 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-[#0d0d0f]">
-                      Free Kombo POV Article Writer ({aiMinutes} min read ≈{" "}
-                      {aiMinutes * 210} words)
-                    </p>
-                    <p className="text-[11px] text-[#6e6e77]">
-                      Writes a sweet, authentic first-person (&ldquo;I / my / we&rdquo;) 6–15 min read from what Kombo actually said
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleAutoPolish}
-                      className="rounded-md border border-[#d8d8e0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0d0d0f] hover:border-[#0d0d0f]"
-                    >
-                      Quick Clean
-                    </button>
-                    <button
-                      type="button"
-                      disabled={aiGenerating}
-                      onClick={handleGenerateAiArticle}
-                      className="inline-flex items-center gap-1.5 rounded-md bg-[#7c3aed] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#6d28d9] disabled:opacity-60"
-                    >
-                      <Wand2 className="h-3.5 w-3.5" />
-                      {aiGenerating
-                        ? "Writing Article..."
-                        : `AI Write ${aiMinutes}-Min Article`}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <span className="text-[11px] font-semibold text-[#6e6e77]">6 min</span>
-                  <input
-                    type="range"
-                    min={6}
-                    max={15}
-                    value={aiMinutes}
-                    onChange={(e) => setAiMinutes(Number(e.target.value))}
-                    className="flex-1 accent-[#7c3aed]"
-                  />
-                  <span className="text-[11px] font-semibold text-[#6e6e77]">15 min</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Polished Editorial Fields */}
+            {/* Step 2: Manual Editorial Article Fields */}
             <div className="space-y-4 rounded-lg border border-[#d8d8e0] bg-[#f6f6f8] p-4">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold uppercase tracking-wider text-[#7c3aed]">
+                  Step 2: Write or Paste Article
+                </label>
+              </div>
+
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-[#6e6e77]">
-                  Polished SEO Article Headline *
+                  Article Headline *
                 </label>
                 <input
                   required
