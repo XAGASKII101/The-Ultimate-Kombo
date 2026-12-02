@@ -24,10 +24,47 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ["400", "600"],
 });
 
+const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : "https://theultimatekombo.com");
+
+const SITE_TITLE = "KOMBO | Matchday Reactions, Articles, All Access & Podcast";
+const SITE_DESCRIPTION =
+  "Official football media hub of Obi Kevin Nduka (Ultimate Kombo): instant post-match reactions, editorial breakdowns, All Access stadium moments, podcast debates, and daily picks.";
+
 export const metadata: Metadata = {
-  title: "KOMBO | Matchday Reactions, Articles, All Access & Podcast",
-  description:
-    "Official football media hub of Obi Kevin Nduka (Ultimate Kombo / Obi Nduka Kelvin): instant post-match reactions, polished editorial breakdowns, All Access stadium VIP moments, podcast debates, and Telegram picks.",
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  icons: {
+    icon: "/kombo-logo-ink.png",
+    apple: "/kombo-logo-ink.png",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "KOMBO",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: [
+      {
+        url: "/kombo-og-card.jpg",
+        width: 1200,
+        height: 630,
+        alt: "KOMBO — The Ultimate Kombo",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    creator: "@ultimate_kombo",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    images: ["/kombo-og-card.jpg"],
+  },
 };
 
 export default function RootLayout({

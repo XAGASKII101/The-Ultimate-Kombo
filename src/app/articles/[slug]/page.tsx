@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -15,6 +16,57 @@ import { TelegramIcon } from "@/components/SocialIcons";
 
 interface ArticleDetailProps {
   params: Promise<{ slug: string }>;
+}
+
+export async function generateMetadata({
+  params,
+}: ArticleDetailProps): Promise<Metadata> {
+  await connection();
+  const { slug } = await params;
+  const store = await readStore();
+  const article = store.articles.find((a) => a.slug === slug);
+
+  if (!article) {
+    return {
+      title: "Article Not Found | KOMBO",
+    };
+  }
+
+  const coverImage = article.thumbnailUrl?.trim() || "/kombo-og-card.jpg";
+  const isDefaultCard = coverImage === "/kombo-og-card.jpg";
+
+  return {
+    title: `${article.headline} | KOMBO`,
+    description: article.excerpt,
+    openGraph: {
+      type: "article",
+      siteName: "KOMBO",
+      title: article.headline,
+      description: article.excerpt,
+      publishedTime: article.publishedAt,
+      authors: [article.authorName],
+      images: [
+        isDefaultCard
+          ? {
+              url: coverImage,
+              width: 1200,
+              height: 630,
+              alt: article.headline,
+            }
+          : {
+              url: coverImage,
+              alt: article.headline,
+            },
+      ],
+    },
+    twitter: {
+      card: "summary_large_image",
+      creator: "@ultimate_kombo",
+      title: article.headline,
+      description: article.excerpt,
+      images: [coverImage],
+    },
+  };
 }
 
 async function ArticleDetailContent({ params }: ArticleDetailProps) {
