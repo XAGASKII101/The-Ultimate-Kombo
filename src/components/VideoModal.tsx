@@ -72,7 +72,7 @@ export function VideoModal({
                 />
               ))}
             </div>
-            <p className="text-sm text-[#6e6e77]">{reaction.summary}</p>
+            <p className="text-justify text-sm text-[#6e6e77] [text-align-last:left]">{reaction.summary}</p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             <Link

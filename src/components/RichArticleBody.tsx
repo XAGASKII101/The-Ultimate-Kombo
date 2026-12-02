@@ -147,7 +147,7 @@ export function RichArticleBody({ paragraphs }: RichArticleBodyProps) {
           return (
             <blockquote
               key={idx}
-              className="rounded-r-lg border-l-4 border-[#7c3aed] bg-[#f6f6f8] px-4 py-3.5 text-[15px] italic leading-relaxed text-[#27272a]"
+              className="rounded-r-lg border-l-4 border-[#7c3aed] bg-[#f6f6f8] px-4 py-3.5 text-justify text-[15px] italic leading-relaxed text-[#27272a] [hyphens:auto] [text-align-last:left]"
             >
               {renderInlineTokens(quoteText)}
             </blockquote>
@@ -159,7 +159,7 @@ export function RichArticleBody({ paragraphs }: RichArticleBodyProps) {
           return (
             <ul
               key={idx}
-              className="list-disc space-y-2 pl-5 marker:text-[#7c3aed]"
+              className="list-disc space-y-2 pl-5 text-justify marker:text-[#7c3aed] [hyphens:auto] [text-align-last:left]"
             >
               {blockLines.map((item, liIdx) => (
                 <li key={liIdx}>
@@ -174,7 +174,7 @@ export function RichArticleBody({ paragraphs }: RichArticleBodyProps) {
           return (
             <ol
               key={idx}
-              className="list-decimal space-y-2 pl-5 marker:font-semibold marker:text-[#7c3aed]"
+              className="list-decimal space-y-2 pl-5 text-justify marker:font-semibold marker:text-[#7c3aed] [hyphens:auto] [text-align-last:left]"
             >
               {blockLines.map((item, liIdx) => (
                 <li key={liIdx}>
@@ -186,7 +186,7 @@ export function RichArticleBody({ paragraphs }: RichArticleBodyProps) {
         }
 
         return (
-          <p key={idx} className="leading-[1.82]">
+          <p key={idx} className="text-justify leading-[1.82] [hyphens:auto] [text-align-last:left]">
             {renderInlineTokens(trimmed.replace(/\n+/g, " "))}
           </p>
         );

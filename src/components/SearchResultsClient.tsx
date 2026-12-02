@@ -178,7 +178,7 @@ export function SearchResultsClient({ store, initialQuery }: SearchResultsClient
                         <h3 className="font-display text-sm font-bold text-[#0d0d0f]">
                           {rx.title}
                         </h3>
-                        <p className="line-clamp-2 text-xs text-[#6e6e77]">{rx.summary}</p>
+                        <p className="line-clamp-2 text-justify text-xs text-[#6e6e77] [text-align-last:left]">{rx.summary}</p>
                       </div>
                     </div>
                     <div className="flex items-center justify-between border-t border-dashed border-[#e5e5ea] px-4 py-3 text-xs">
@@ -219,7 +219,7 @@ export function SearchResultsClient({ store, initialQuery }: SearchResultsClient
                       <h3 className="font-display text-base font-bold text-[#0d0d0f]">
                         {art.headline}
                       </h3>
-                      <p className="line-clamp-2 text-xs text-[#6e6e77]">{art.excerpt}</p>
+                      <p className="line-clamp-2 text-justify text-xs text-[#6e6e77] [text-align-last:left]">{art.excerpt}</p>
                     </div>
                     <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-[#7c3aed]">
                       Read

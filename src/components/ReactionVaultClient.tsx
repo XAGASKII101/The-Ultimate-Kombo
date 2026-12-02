@@ -462,7 +462,7 @@ export function ReactionVaultClient({
                         {rx.title}
                       </h3>
                     </button>
-                    <p className="line-clamp-2 text-xs leading-relaxed text-[#6e6e77]">
+                    <p className="line-clamp-2 text-justify text-xs leading-relaxed text-[#6e6e77] [text-align-last:left]">
                       {rx.summary}
                     </p>
                     {platforms.length > 0 && (

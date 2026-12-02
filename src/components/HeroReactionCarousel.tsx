@@ -141,7 +141,7 @@ export function HeroReactionCarousel({
               )}
             </h1>
 
-            <p className="max-w-xl text-sm leading-relaxed text-zinc-300 sm:text-base">
+            <p className="max-w-xl text-justify text-sm leading-relaxed text-zinc-300 [text-align-last:left] sm:text-base">
               {current.summary}
             </p>
 

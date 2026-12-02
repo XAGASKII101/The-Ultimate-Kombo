@@ -71,7 +71,7 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
             {article.headline}
           </h1>
 
-          <p className="break-words border-l-2 border-[#7c3aed] pl-4 text-base font-medium leading-relaxed text-[#44444c] [overflow-wrap:anywhere]">
+          <p className="break-words border-l-2 border-[#7c3aed] pl-4 text-justify text-base font-medium leading-relaxed text-[#44444c] [hyphens:auto] [overflow-wrap:anywhere] [text-align-last:left]">
             {article.excerpt}
           </p>
 
@@ -154,7 +154,7 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
                 <h3 className="font-display text-base font-bold leading-snug text-[#0d0d0f]">
                   {pairedReaction.title}
                 </h3>
-                <p className="text-xs leading-relaxed text-[#6e6e77]">
+                <p className="text-justify text-xs leading-relaxed text-[#6e6e77] [text-align-last:left]">
                   {pairedReaction.summary}
                 </p>
               </div>
@@ -180,7 +180,7 @@ async function ArticleDetailContent({ params }: ArticleDetailProps) {
                 <h3 className="font-display mt-1.5 break-words text-sm font-bold leading-snug text-[#0d0d0f] transition-colors group-hover:text-[#7c3aed]">
                   {rel.headline}
                 </h3>
-                <p className="mt-1.5 line-clamp-2 break-words text-xs text-[#6e6e77]">
+                <p className="mt-1.5 line-clamp-2 break-words text-justify text-xs text-[#6e6e77] [text-align-last:left]">
                   {rel.excerpt}
                 </p>
               </Link>

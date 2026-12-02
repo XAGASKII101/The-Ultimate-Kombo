@@ -179,7 +179,7 @@ async function HomeContent() {
                         {article.headline}
                       </h3>
                     </Link>
-                    <p className="line-clamp-2 text-xs leading-relaxed text-[#6e6e77]">
+                    <p className="line-clamp-2 text-justify text-xs leading-relaxed text-[#6e6e77] [text-align-last:left]">
                       {article.excerpt}
                     </p>
                   </div>

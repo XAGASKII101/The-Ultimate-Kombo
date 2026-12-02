@@ -211,7 +211,7 @@ export function ArticlesListClient({
                       </h2>
                     </Link>
 
-                    <p className="break-words text-sm leading-relaxed text-[#6e6e77] [overflow-wrap:anywhere]">
+                    <p className="break-words text-justify text-sm leading-relaxed text-[#6e6e77] [hyphens:auto] [overflow-wrap:anywhere] [text-align-last:left]">
                       {art.excerpt}
                     </p>
                   </div>
